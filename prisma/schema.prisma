@@ -1,0 +1,111 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./../node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Carrinho {
+  id            Int     @id @default(autoincrement())
+  produto       String?
+  quantidade    String?
+  valor         String?
+  total         String?
+  numero_pedido String?
+  id_produto    Int?
+  status        String?
+  payment       Int?
+  merchantOrder Int?
+  id_pagamento  String?
+  id_usuario    String?
+
+  usuario    UsuarioComum? @relation(fields: [id_usuario], references: [id])
+  produtoRef Produto?      @relation("CarrinhoProduto", fields: [id_produto], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("carrinhos")
+}
+
+model Categoria {
+  id     Int     @id @default(autoincrement())
+  nome   String? @db.VarChar(100)
+  imagem String? @db.VarChar(100)
+
+  produtos Produto[] @relation("ProdutosDaCategoria")
+
+  @@map("categorias")
+}
+
+model FavoritoProduto {
+  id         Int     @id @default(autoincrement())
+  id_produto Int
+  addfavo    Produto @relation("ProdutoFavorito", fields: [id_produto], references: [id])
+
+  @@map("produto_favoritos")
+}
+
+model Produto {
+  id         Int     @id @default(autoincrement())
+  imagem     String?
+  nome       String? @db.VarChar(50)
+  descricao  String? @db.VarChar(100)
+  valor      Int?
+  quantidade Int?
+
+  categoria_id Int?
+  categoria    Categoria? @relation("ProdutosDaCategoria", fields: [categoria_id], references: [id])
+
+  usuario_id String?
+  usuarios   Usuario? @relation("ProdutoUsuario", fields: [usuario_id], references: [id])
+
+  addcarrinho Carrinho[]        @relation("CarrinhoProduto")
+  favo        FavoritoProduto[] @relation("ProdutoFavorito")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("produtos")
+}
+
+model Usuario {
+  id           String  @id @default(uuid())
+  nome         String? @db.VarChar(200)
+  superusuario String? @db.VarChar(200)
+  email        String? @db.VarChar(200)
+  senha        String? @db.VarChar(200)
+
+  produtos Produto[] @relation("ProdutoUsuario")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("usuarios")
+}
+
+model UsuarioComum {
+  id       String  @id @default(uuid())
+  nome     String? @db.VarChar(100)
+  email    String? @db.VarChar(100) @unique
+  senha    String? @db.VarChar(150)
+  cep      Int?
+  endereco String? @db.VarChar(200)
+  cidade   String? @db.VarChar(50)
+  estado   String? @db.VarChar(40)
+  bairro   String? @db.VarChar(20)
+  numero   String?
+  token    String? @db.VarChar(200)
+  celular  String?
+  cpf      String?
+
+  carrinhos Carrinho[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("usuarioscomuns")
+}
