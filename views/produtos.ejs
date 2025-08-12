@@ -1,153 +1,120 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="pt-BR">
   <%- include("./partials/head")%>
   <body>
-
     <%- include("./partials/header")%>
-
-
 
     <main class="bg-light">
       <section style="margin-top: 5px">
-        <section class="produtos bg-light" >
-          <div class="container-fluid w-100 p-0 bg-dark d-flex justify-content-center" style="height:100px; border-radius: 0px 0px 4px 4x;">
+        <section class="produtos bg-light">
+
+          <% // helper pra normalizar caminhos de imagem %>
+          <% function fixUrl(u){
+               if(!u) return '/img/no-image.png';
+               u = String(u).trim().replace(/^public[\\/]/i,'').replace(/\\/g,'/');
+               if (!u.startsWith('/')) u = '/' + u;
+               if (!/^\/(uploads|img)\//.test(u)) u = '/uploads/' + u.replace(/^\//,'');
+               return u;
+             }
+          %>
+
+          <div class="container-fluid w-100 p-0 bg-dark d-flex justify-content-center" style="height:100px; border-radius: 0 0 4px 4px;">
             <div class="w-100 p-3">
-              <ul class="ul-categorias">  
-                <% categoria.forEach(function(categorias){ %> 
-                  <li >
+              <ul class="ul-categorias">
+                <% (categoria || []).forEach(function(cat){ %>
+                  <li>
                     <div class="categoria-bar">
-                      <img style="width: 55px; border: solid #eee; border-radius: 41px;" 
-                           src="/uploads/<%= categorias.imagem %> " alt="">
-                      
-                          <p><%= categorias.nome %> </p>
+                      <img
+                        style="width:55px; border:solid #eee; border-radius:41px;"
+                        src="<%= fixUrl(cat.imagem) %>"
+                        alt="<%= cat.nome || 'Categoria' %>"
+                      >
+                      <p><%= cat.nome %></p>
                     </div>
-                    
                   </li>
-                <% }) %> 
+                <% }) %>
               </ul>
             </div>
           </div>
-          
-<div class="container d-flex justify-content-center mt-50 mb-50">
 
-<div id="row" class="row">
-  <% produtos.forEach(function(element){ %>
-    <div id="itens-products" class="col-md-4 mt-2">
+          <div class="container d-flex justify-content-center mt-50 mb-50">
+            <div id="row" class="row">
+              <% (produtos || []).forEach(function(element){ %>
+                <div id="itens-products" class="col-md-4 mt-2">
+                  <div class="card">
+                    <div class="card-body">
+                      <div class="card-img-actions">
+                        <img
+                          id="img-card"
+                          src="<%= fixUrl(element.imagem) %>"
+                          class="card-img img-fluid d-block mx-auto"
+                          style="max-height: 350px; object-fit: contain;"
+                          alt="<%= element.nome || 'Produto' %>"
+                        >
+                      </div>
+                    </div>
 
+                    <div class="card-body bg-light text-center">
+                      <div class="mb-2">
+                        <h6 class="font-weight-semibold mb-2">
+                          <a href="/produtos/<%= element.id %>" class="text-default mb-2" data-abc="true">
+                            <%= element.nome %>
+                          </a>
+                        </h6>
 
-      <div class="card">
-        <div class="card-body">
-          <div class="card-img-actions">
+                        <a href="/produtos/<%= element.id %>" class="text-muted" data-abc="true">
+                          <%= (element.categoria && element.categoria.nome) || 'Categoria' %>
+                        </a>
+                      </div>
 
-            <img id="img-card" src="/uploads/<%= element.imagem %> " class="card-img img-fluid" width="96" height="350"
-              alt="">
+                      <div class="mb-2">
+                        <% const qtdId = `qtd-${element.id}`; %>
+                        QTD:
+                        <input
+                          id="<%= qtdId %>"
+                          class="bg-light"
+                          type="number"
+                          value="1"
+                          min="1"
+                          max="10"
+                          style="width:80px; text-align:center;"
+                        >
+                        <h3 class="mb-0 font-weight-semibold mt-2">
+                          R$
+                          <%= Number(element.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) %>
+                        </h3>
+                      </div>
 
+                      <div>
+                        <i class="fa fa-star star"></i>
+                        <i class="fa fa-star star"></i>
+                        <i class="fa fa-star star"></i>
+                        <i class="fa fa-star star"></i>
+                      </div>
+
+                      <div class="text-muted mb-3">34 reviews</div>
+
+                      <button
+                        id="btn-add-cart"
+                        type="button"
+                        onclick="addProduto('<%= element.nome %>', document.getElementById('<%= qtdId %>').value, '<%= element.valor %>','<%= element.id %>')"
+                        class="btn bg-cart"
+                      >
+                        <i class="fa fa-cart-plus mr-2"></i> Add to cart
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              <% }) %>
+            </div>
           </div>
-        </div>
 
-        <div class="card-body bg-light text-center">
-          <div class="mb-2">
-            <h6 class="font-weight-semibold mb-2">
-              <a href="/produtos/<%= element.id %> " class="text-default mb-2" data-abc="true">
-                <%= element.nome %>
-              </a>
-            </h6>
-
-            <a href="/produtos/<%= element.id %>" class="text-muted" data-abc="true">Laptops & Notebooks</a>
-          </div>
-
-          <div>
-            QTD: <input style="text-align: center;" class="bg-light" type="number" value="1" min="1" max="10" id="qtd">
-
-            <h3 class="mb-0 font-weight-semibold">R$ <%= element.valor %>
-            </h3>
-          </div>
-
-          <div>
-            <i class="fa fa-star star"></i>
-            <i class="fa fa-star star"></i>
-            <i class="fa fa-star star"></i>
-            <i class="fa fa-star star"></i>
-          </div>
-
-          <div class="text-muted mb-3">34 reviews</div>
-
-          <button id="btn-add-cart" type="button"
-            onclick="addProduto('<%= element.nome %>', document.getElementById('qtd').value, '<%= element.valor %>','<%= element.id %>')"
-            class="btn bg-cart"><i class="fa fa-cart-plus mr-2"></i> Add to cart</button>
-
-
-        </div>
-
-      </div>
-
-
-
-
-    </div>
-
-    <% }) %>
-
-
-</div>
-</div>
-
-
-</section>
+        </section>
+      </section>
     </main>
+
     <%- include("./partials/footer")%>
-<script>
 
-
-/*
-async function pesquisar(){
-
-    const response = await fetch('/api/produtos')
-    let json = await response.json()
-    let produtoc = json.produtos.map(e=>e)
-    const nomes = localStorage.getItem('pesquisa')
-    let listagem = document.getElementById('listagem-produto-todos')
-    
-    for(let i = 0; i<=produtoc.length; i++ ){
-        console.log(produtoc[i].nome)
-        let article = document.createElement('article')
-          article.setAttribute('id', 'article-index')
-      
-          let div = document.createElement('div')
-          div.setAttribute('class', 'd-flex')
-          div.setAttribute('id', 'div-pesquisa')
-          let p = document.createElement('p')
-          p.appendChild(document.createTextNode(produtoc[i].nome))
-          p.setAttribute('class', 'p-pesuisa')
-          div.appendChild(p)
-          let span = document.createElement('span')
-          span.appendChild(document.createTextNode('R$' + ' ' + produtoc[i].valor))
-          span.setAttribute('class', 'span-pesquisa')
-          div.appendChild(span)
-          let pre = document.createElement('pre')
-          pre.setAttribute('class', 'btn bi bi-cart btn-primary active p-0')
-          pre.appendChild(document.createTextNode(' Adicionar'))
-          pre.onclick = ()=> {
-            window.location.href = `/produtos/${produtoc[i].id}`
-          }
-          div.appendChild(pre)
-          let img = document.createElement('img')
-          img.setAttribute('src', `/uploads/${produtoc[i].imagem}`)
-          img.setAttribute('class', 'img-article')
-          img.setAttribute('href', `/produtos/${produtoc[i].id}`)
-          img.onclick = ()=> {
-            window.location.href = `/produtos/${produtoc[i].id}`
-          }
-          article.appendChild(img)
-          article.appendChild(div)
-          
-          listagem.appendChild(article)
-      }
-  }
-  window.addEventListener('load', pesquisar)
-*/
-
-</script>
-
-<script src="/js/carrinho.js"></script>
+    <script src="/js/carrinho.js"></script>
+  </body>
+</html>

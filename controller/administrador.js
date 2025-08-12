@@ -1,325 +1,404 @@
-var express = require('express');
-var router = express.Router();
-const bodyParser = require('body-parser');
-const prisma = require('../lib/prisma');
+const bcrypt = require('bcrypt');
 
-const { default: axios } = require('axios');
+class SuperAdminController {
+  constructor({ prisma, axios }) {
+    this.prisma = prisma;
+    this.axios = axios;
+  }
 
-var bcrypt = require('bcrypt');
+  // ============================
+  // AUTH / DASHBOARD
+  // ============================
+  // GET /superadmin/loginempresa
+  loginEmpresa(req, res) {
+    if (req.query.fail) {
+      return res.render('form-servico-erro', { mensagemErro: 'erro no login' });
+    }
+    return res.render('login-empresa');
+  }
 
-const superadmin = {
-	administrador: async function (req, res) {
-		try {
-			const logado = req.session.usuarioLogado.id;
+  // POST /superadmin/loginempresa
+  async loginEmpresaPost(req, res) {
+    try {
+      const { email, senha } = req.body;
 
-			const obj = {
-				administrador: await Usuario.findByPk(logado),
-			};
+      // Admin vem do model Usuario
+      let user = null;
+      try {
+        user = await this.prisma.usuario.findUnique({ where: { email } });
+      } catch {
+        user = await this.prisma.usuario.findFirst({ where: { email } });
+      }
+      if (!user) {
+        return res.render('form-servico-erro', { mensagemErro: 'Usuário não encontrado' });
+      }
 
-			return res.render('produtos/admin');
-		} catch (error) {
-			res.render('form-servico-erro', { mensagemErro: 'Houve algum erro' });
-		}
-	},
+      const ok = await bcrypt.compare(senha, user.senha || '');
+      if (!ok) {
+        return res.render('form-servico-erro', { mensagemErro: 'Senha inválida' });
+      }
 
-	favorito: async (req, res) => {
-		try {
-			const favorito = await FavoritoProduto.findAll({
-				include: {
-					model: Produto,
-					as: 'addfavo',
-				},
-			});
-			return res.render('produtos/favo-promo', { favorito });
-		} catch (error) {
-			return res.sendStatus(404);
-		}
+      // Seta sessão no formato esperado pelo requireAdmin
+      req.session.estaLogado = true;
+      req.session.usuarioLogado = {
+        id: user.id,
+        email: user.email,
+        superusuario: user.superusuario || 'ADMIN',
+        role: (user.superusuario || 'ADMIN').toUpperCase(),
+        nome: user.nome || 'Admin',
+      };
 
-		//return res.send(favorito)
-	},
+      const destino = req.session.returnTo || '/superadmin/admin';
+      delete req.session.returnTo;
+      return res.redirect(destino);
+    } catch (error) {
+      console.error('[superadmin.loginEmpresaPost]', error);
+      return res.render('form-servico-erro', { mensagemErro: 'erro ao tentar login' });
+    }
+  }
 
-	favoritar: async (req, res) => {
-		const idProduto = req.params.idProduto;
-		await FavoritoProduto.create({ id_produto: idProduto });
-		return res.redirect('/superadmin/produtos');
-	},
+  // GET /superadmin/admin
+  async administrador(req, res) {
+    try {
+      const logado = req.session?.usuarioLogado?.id;
+      const administrador = logado
+        ? await this.prisma.usuario.findUnique({ where: { id: logado } })
+        : null;
 
-	criarUsuarioGet: (req, res) => {
-		return res.render('cadastro');
-	},
-	criando: async function (req, res) {
-		try {
-			const { email, senha, nome } = req.body;
-			let senhaB = bcrypt.hashSync(senha, 4);
-			console.log(email);
-			const emailReq = await prisma.usuario.findUnique({ where: { email: email } });
+      return res.render('produtos/admin', { administrador });
+    } catch (error) {
+      console.error('[superadmin.administrador]', error);
+      return res.render('form-servico-erro', { mensagemErro: 'Houve algum erro' });
+    }
+  }
 
-			if (!emailReq) {
-				await Usuario.create({ nome: nome, email: email, senha: senhaB });
-				console.log(senhaB);
-				return res.redirect('/superadmin/loginempresa');
-			}
-		} catch (error) {
-			return res.render('form-servico-erro', {
-				mensagemErro: 'Erro no cadastro, tente novamente',
-			});
-		}
-	},
+  // ============================
+  // PRODUTOS
+  // ============================
+  // GET /superadmin/produtos
+  async produtosAdmin(req, res) {
+    try {
+      const usuarioId = req.session.usuarioLogado.id;
 
-	loginEmpresa: function (req, res) {
-		if (req.query.fail)
-			return res.render('form-servico-erro', { mensagemErro: 'erro no login' });
-		else return res.render('login-empresa');
-	},
+      const calca = await this.prisma.produto.findMany({
+        orderBy: { createdAt: 'desc' },
+      });
 
-	loginEmpresaPost: async function (req, res, next) {
-		try {
-			const { email, senha } = req.body;
-			const usuarioLogin = await Usuario.findOne({
-				where: {
-					email: req.body.email,
-				},
-			});
-			if (usuarioLogin != null || undefined) {
-				const usuarioSenha = usuarioLogin.senha;
+      const usuario = await this.prisma.usuario.findUnique({ where: { id: usuarioId } });
 
-				let valida = bcrypt.compareSync(req.body.senha, usuarioSenha);
+      // Mantém 'calca' por compatibilidade da view; também passo 'produtos'
+      return res.render('produtos/admin-produtos', { calca, produtos: calca, usuario });
+    } catch (error) {
+      console.error('[superadmin.produtosAdmin]', error);
+      return res.render('produtos/admin-produtos');
+    }
+  }
 
-				if (usuarioLogin && valida === true) {
-					req.session.estaLogado = true;
-					req.session.usuarioLogado = usuarioLogin;
+  // GET /superadmin/produtos/criar
+  async criarProdutosAdmin(req, res, next) {
+    try {
+      const usuarioId = req.session?.usuarioLogado?.id;
+      const [categorias, usuario] = await Promise.all([
+        this.prisma.categoria.findMany({ orderBy: { nome: 'asc' } }),
+        usuarioId ? this.prisma.usuario.findUnique({ where: { id: usuarioId } }) : null,
+      ]);
 
-					return res.redirect('/superadmin/admin');
-				}
-			} else {
-				return res.render('form-servico-erro', {
-					mensagemErro: 'erro ao tentar login',
-				});
-			}
-		} catch (erro) {
-			return res.render('form-servico-erro', {
-				mensagemErro: 'erro ao tentar login',
-			});
-		}
-	},
+      // Use esta view para o form (ajuste se usa outra)
+      return res.render('superadmin/produtos/criar', { categorias, usuario });
+    } catch (e) { console.error('[criarProdutosAdmin]', e); next(e); }
+  }
 
-	produtosAdmin: async function (req, res) {
-		const usuario = req.session.usuarioLogado.id;
-		const calca = await Produto.findAll();
-		try {
-			const obj = {
-				calca: calca,
-				usuario: await Usuario.findByPk(usuario),
-			};
-			console.log(calca);
-			return res.render('produtos/admin-produtos', obj);
-		} catch (error) {
-			return res.render('produtos/admin-produtos');
-		}
-	},
+  // POST /superadmin/produtos/criar
+  async criarProdutoAdminPost(req, res, next) {
+    try {
+      const { nome, descricao, valor, quantidade, categoria_id, usuario_id } = req.body;
 
-	verProuto: async (req, res) => {
-		const idProduto = req.params.idProduto;
-		const usuario = req.session.usuarioLogado.id;
-		const produto = await Produto.findByPk(idProduto, {
-			include: {
-				model: Categoria,
-				as: 'categoria',
-			},
-		});
+      // multer salva em public/uploads/<filename> → URL pública: /uploads/<filename>
+      const imagem = req.file ? `/uploads/${req.file.filename}` : null;
 
-		if (!produto) {
-			return res.render('erro-validacao', {
-				mensagemErro: 'Produto não existe',
-			});
-		}
+      await this.prisma.produto.create({
+        data: {
+          nome,
+          descricao,
+          imagem,
+          valor: valor ? Number.parseInt(valor, 10) : 0,
+          quantidade: quantidade ? Number.parseInt(quantidade, 10) : 0,
+          categoria_id: categoria_id ? Number.parseInt(categoria_id, 10) : null,
+          usuario_id: usuario_id || null,
+        },
+      });
 
-		const obj = {
-			produto: produto,
-			categorias: await Categoria.findAll(),
-			usuario: await Usuario.findByPk(usuario),
-		};
+      req.flash?.('success', 'Produto criado com sucesso!');
+      return res.redirect('/superadmin/produtos');
+    } catch (e) {
+      console.error('[criarProdutoAdminPost]', e);
+      req.flash?.('error', 'Erro ao criar produto.');
+      return res.redirect('/superadmin/produtos/criar');
+    }
+  }
 
-		return res.render('produtos/visualizar-produto-admin', obj);
-	},
+  // GET /superadmin/produtos/:idProduto
+  async verProuto(req, res) {
+    try {
+      const idProduto = Number(req.params.idProduto);
+      const usuarioId = req.session.usuarioLogado.id;
 
-	criarProdutosAdmin: async function (req, res) {
-		const usuario = req.session.usuarioLogado.id;
-		try {
-			const obj = {
-				categorias: await Categoria.findAll(),
-				usuario: await Usuario.findByPk(usuario),
-			};
+      const produto = await this.prisma.produto.findUnique({
+        where: { id: idProduto },
+        include: { categoria: true },
+      });
+      if (!produto) {
+        return res.render('erro-validacao', { mensagemErro: 'Produto não existe' });
+      }
 
-			return res.render('produtos/form-produtos', obj);
-		} catch (error) {
-			return res.sendStatus(404);
-		}
-	},
+      const categorias = await this.prisma.categoria.findMany();
+      const usuario = await this.prisma.usuario.findUnique({ where: { id: usuarioId } });
 
-	criarProdutoAdminPost: async function (req, res) {
-		try {
-			const { categoria_id, usuario_id, nome, descricao, valor } = req.body;
-			let file = req.file;
-			if (file != null) {
-				await Produto.create({
-					categoria_id: categoria_id,
-					usuario_id: usuario_id,
-					nome: nome,
-					descricao: descricao,
-					valor: valor,
-					imagem: file.filename,
-				});
-			}
-			return res.render('enviado');
-		} catch (error) {
-			res.render('form-servico-erro', { mensagemErro: 'Erro' });
-		}
-	},
+      return res.render('produtos/visualizar-produto-admin', { produto, categorias, usuario });
+    } catch (error) {
+      console.error('[superadmin.verProuto]', error);
+      return res.render('erro-validacao', { mensagemErro: 'Erro ao carregar produto' });
+    }
+  }
 
-	removerProdutoAdmin: async function (req, res) {
-		const idProduto = req.params.idProduto;
-		await Produto.destroy({
-			where: {
-				id: idProduto,
-			},
-		});
+  // GET /superadmin/produtos/:idProduto/edit
+  async produtoEditId(req, res) {
+    try {
+      const idProduto = Number(req.params.idProduto);
+      const usuarioId = req.session.usuarioLogado.id;
 
-		return res.redirect('/superadmin/produtos');
-	},
+      const produto = await this.prisma.produto.findUnique({
+        where: { id: idProduto },
+        include: { categoria: true },
+      });
+      if (!produto) {
+        return res.render('erro-validacao', { mensagemErro: 'Produto não existe' });
+      }
 
-	produtoEditId: async function (req, res) {
-		const idProduto = req.params.idProduto;
-		const usuario = req.session.usuarioLogado.id;
-		const produto = await Produto.findByPk(idProduto, {
-			include: {
-				model: Categoria,
-				as: 'categoria',
-			},
-		});
+      const categorias = await this.prisma.categoria.findMany();
+      const usuario = await this.prisma.usuario.findUnique({ where: { id: usuarioId } });
 
-		if (!produto) {
-			return res.render('erro-validacao', {
-				mensagemErro: 'Produto não existe',
-			});
-		}
+      return res.render('produtos/editar-produto', { produto, categorias, usuario });
+    } catch (error) {
+      console.error('[superadmin.produtoEditId]', error);
+      return res.render('produtos/editar-produto', { produto: null, categorias: [] });
+    }
+  }
 
-		const obj = {
-			produto: produto,
-			categorias: await Categoria.findAll(),
-			usuario: await Usuario.findByPk(usuario),
-		};
+  // POST /superadmin/produtos/:idProduto/edit
+  async editProdutoId(req, res) {
+    try {
+      const idProduto = Number(req.params.idProduto);
+      const { categoria_id, usuario_id, nome, descricao, valor, quantidade } = req.body;
+      const file = req.file;
 
-		return res.render('produtos/editar-produto', obj);
-	},
+      await this.prisma.produto.update({
+        where: { id: idProduto },
+        data: {
+          categoria_id: categoria_id ? Number(categoria_id) : null,
+          usuario_id: usuario_id || null,
+          nome,
+          descricao,
+          valor: valor ? Number(valor) : 0,
+          quantidade: quantidade ? Number(quantidade) : 0,
+          ...(file?.filename ? { imagem: `/uploads/${file.filename}` } : {}),
+        },
+      });
 
-	editProdutoId: async function (req, res) {
-		const idProduto = req.params.idProduto;
+      req.flash?.('success', 'Produto atualizado com sucesso!');
+      return res.redirect('/superadmin/produtos');
+    } catch (error) {
+      console.error('[superadmin.editProdutoId]', error);
+      return res.render('form-servico-erro', { mensagemErro: 'Erro ao atualizar' });
+    }
+  }
 
-		await Produto.update(req.body, {
-			where: {
-				id: idProduto,
-			},
-		});
+  // POST /superadmin/produtos/:idProduto/remover
+  async removerProdutoAdmin(req, res) {
+    try {
+      const idProduto = Number(req.params.idProduto);
+      await this.prisma.produto.delete({ where: { id: idProduto } });
+      return res.redirect('/superadmin/produtos');
+    } catch (error) {
+      console.error('[superadmin.removerProdutoAdmin]', error);
+      return res.render('form-servico-erro', { mensagemErro: 'Erro ao remover' });
+    }
+  }
 
-		return res.redirect('/superadmin/produtos');
-	},
+  // ============================
+  // FAVORITOS
+  // ============================
+  // GET /superadmin/promo
+  async favorito(req, res) {
+    try {
+      const favorito = await this.prisma.favoritoProduto.findMany({
+        include: { addfavo: true }, // relação "ProdutoFavorito"
+      });
+      return res.render('produtos/favo-promo', { favorito });
+    } catch (error) {
+      console.error('[superadmin.favorito]', error);
+      return res.sendStatus(404);
+    }
+  }
 
-	categoriaAdmin: async function (req, res) {
-		const obj = {
-			categorias: await Categoria.findAll(),
-		};
-		return res.render('categorias/admin-categorias', obj);
-	},
+  // GET /superadmin/favoritar/:idProduto
+  async favoritar(req, res) {
+    try {
+      const idProduto = Number(req.params.idProduto);
+      await this.prisma.favoritoProduto.create({ data: { id_produto: idProduto } });
+      return res.redirect('/superadmin/produtos');
+    } catch (error) {
+      console.error('[superadmin.favoritar]', error);
+      return res.render('form-servico-erro', { mensagemErro: 'Erro ao favoritar' });
+    }
+  }
 
-	categoriaCriar: async function (req, res) {
-		return res.render('categorias/form-categorias');
-	},
+  // ============================
+  // USUÁRIOS (cadastro admin)
+  // ============================
+  // GET /superadmin/enviocadastro
+  criarUsuarioGet(req, res) {
+    return res.render('cadastro');
+  }
 
-	categoriaCriarPost: async function (req, res) {
-		let file = req.file;
-		try {
-			if (file) {
-				console.log(req.body);
-				await Categoria.create(req.body);
+  // POST /superadmin/enviocadastro
+  async criando(req, res) {
+    try {
+      const { email, senha, nome } = req.body;
+      const senhaB = bcrypt.hashSync(senha, 4);
 
-				return res.redirect('/superadmin/categorias');
-			}
-		} catch (error) {
-			res.render('form-servico-erro', { MessageChannel: 'erro ao criar' });
-		}
-	},
+      const emailReq = await this.prisma.usuario.findFirst({ where: { email } });
+      if (emailReq) {
+        return res.render('form-servico-erro', { mensagemErro: 'Email já cadastrado' });
+      }
 
-	categoriaId: async function (req, res) {
-		try {
-			const idCategoria = req.params.idCategoria;
-			const obj = {
-				categorias: await Categoria.findByPk(idCategoria, {
-					include: {
-						model: Produto,
-						as: 'produtos',
-					},
-				}),
-			};
-			return res.render('categorias/ver-categoria', obj);
-		} catch (error) {
-			return res.sendStatus(404);
-		}
-	},
+      await this.prisma.usuario.create({
+        data: { nome, email, senha: senhaB, superusuario: 'ADMIN' },
+      });
+      return res.redirect('/superadmin/loginempresa');
+    } catch (error) {
+      console.error('[superadmin.criando]', error);
+      return res.render('form-servico-erro', { mensagemErro: 'Erro no cadastro, tente novamente' });
+    }
+  }
 
-	categoriaEditId: async function (req, res) {
-		console.log('chamaou :idCategoria/edit');
-		const idCategoria = req.params.idCategoria;
-		try {
-			const produto = await Categoria.findByPk(idCategoria);
-			const obj = {
-				produto: produto,
-			};
+  // ============================
+  // CATEGORIAS
+  // ============================
+  // GET /superadmin/categorias
+  async categoriaAdmin(req, res) {
+    try {
+      const categorias = await this.prisma.categoria.findMany({ orderBy: { id: 'desc' } });
+      return res.render('categorias/admin-categorias', { categorias });
+    } catch (error) {
+      console.error('[superadmin.categoriaAdmin]', error);
+      return res.render('categorias/admin-categorias', { categorias: [] });
+    }
+  }
 
-			return res.render('categorias/editar-categorias', obj);
-		} catch (error) {
-			return res.render('categorias/editar-categorias', obj);
-		}
-	},
+  // GET /superadmin/categorias/criar
+  categoriaCriar(req, res) {
+    return res.render('categorias/form-categorias');
+  }
 
-	jsonPedido: async (req, res) => {
-		const salvar = await axios.get(
-			'https://api.mercadopago.com/v1/payments/1307465816?acces_token=TEST-8218594776835434-091003-3eab1f89cb25fb2fb5ec4eb39b8159da-258177562',
-		);
-		const response = await salvar.data;
+  // POST /superadmin/categorias/criar
+  async categoriaCriarPost(req, res) {
+    try {
+      const file = req.file;
+      const { nome } = req.body;
 
-		return res.json(response);
-	},
+      await this.prisma.categoria.create({
+        data: {
+          nome,
+          imagem: file?.filename ? `/uploads/${file.filename}` : null,
+        },
+      });
 
-	categoriaEditPost: async function (req, res) {
-		const idCategoria = req.params.idCategoria;
-		console.log('chhamou edição');
+      return res.redirect('/superadmin/categorias');
+    } catch (error) {
+      console.error('[superadmin.categoriaCriarPost]', error);
+      return res.render('form-servico-erro', { mensagemErro: 'Erro ao criar' });
+    }
+  }
 
-		try {
-			await Categoria.update(req.body, {
-				where: {
-					id: idCategoria,
-				},
-			});
-			return res.redirect('/superadmin/categorias');
-		} catch (error) {
-			return res.sendStatus(404);
-		}
-	},
+  // GET /superadmin/categorias/:idCategoria
+  async categoriaId(req, res) {
+    try {
+      const idCategoria = Number(req.params.idCategoria);
 
-	categoriaRemoveId: async function (req, res) {
-		const idCategoria = req.params.idCategoria;
-		try {
-			await Categoria.destroy({
-				where: {
-					id: idCategoria,
-				},
-			});
-			return res.redirect('/superadmin/categorias');
-		} catch (error) {
-			return res.sendStatus(404);
-		}
-	},
-};
+      const categorias = await this.prisma.categoria.findUnique({
+        where: { id: idCategoria },
+        include: { produtos: true }, // relação "ProdutosDaCategoria"
+      });
 
-module.exports = superadmin;
+      return res.render('categorias/ver-categoria', { categorias });
+    } catch (error) {
+      console.error('[superadmin.categoriaId]', error);
+      return res.sendStatus(404);
+    }
+  }
+
+  // GET /superadmin/categorias/:idCategoria/edit
+  async categoriaEditId(req, res) {
+    try {
+      const idCategoria = Number(req.params.idCategoria);
+      const produto = await this.prisma.categoria.findUnique({ where: { id: idCategoria } });
+      return res.render('categorias/editar-categorias', { produto });
+    } catch (error) {
+      console.error('[superadmin.categoriaEditId]', error);
+      return res.render('categorias/editar-categorias', { produto: null });
+    }
+  }
+
+  // POST /superadmin/categorias/:idCategoria/edit
+  async categoriaEditPost(req, res) {
+    try {
+      const idCategoria = Number(req.params.idCategoria);
+      const { nome } = req.body;
+      const file = req.file;
+
+      await this.prisma.categoria.update({
+        where: { id: idCategoria },
+        data: {
+          nome,
+          ...(file?.filename ? { imagem: `/uploads/${file.filename}` } : {}),
+        },
+      });
+
+      return res.redirect('/superadmin/categorias');
+    } catch (error) {
+      console.error('[superadmin.categoriaEditPost]', error);
+      return res.sendStatus(404);
+    }
+  }
+
+  // POST /superadmin/categorias/:idCategoria/remove
+  async categoriaRemoveId(req, res) {
+    try {
+      const idCategoria = Number(req.params.idCategoria);
+      await this.prisma.categoria.delete({ where: { id: idCategoria } });
+      return res.redirect('/superadmin/categorias');
+    } catch (error) {
+      console.error('[superadmin.categoriaRemoveId]', error);
+      return res.sendStatus(404);
+    }
+  }
+
+  // ============================
+  // TESTE
+  // ============================
+  // GET /superadmin/json
+  async jsonPedido(req, res) {
+    try {
+      const { data } = await this.axios.get(
+        'https://api.mercadopago.com/v1/payments/1307465816?access_token=TEST-8218594776835434-091003-3eab1f89cb25fb2fb5ec4eb39b8159da-258177562'
+      );
+      return res.json(data);
+    } catch (error) {
+      console.error('[superadmin.jsonPedido]', error);
+      return res.sendStatus(500);
+    }
+  }
+}
+
+module.exports = SuperAdminController;

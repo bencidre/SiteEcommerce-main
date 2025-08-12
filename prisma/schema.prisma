@@ -1,7 +1,7 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "./../node_modules/.prisma/client"
 }
+
 
 datasource db {
   provider = "mysql"
@@ -76,7 +76,7 @@ model Usuario {
   id           String  @id @default(uuid())
   nome         String? @db.VarChar(200)
   superusuario String? @db.VarChar(200)
-  email        String? @db.VarChar(200)
+  email        String? @unique @db.VarChar(200)
   senha        String? @db.VarChar(200)
 
   produtos Produto[] @relation("ProdutoUsuario")

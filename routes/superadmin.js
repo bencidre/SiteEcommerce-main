@@ -1,36 +1,74 @@
+// routes/superadmin.js
+const express = require('express');
+const router = express.Router();
+const path = require('path');
+const multer = require('multer');
 
-var express = require('express');
-var router = express.Router();
-var empresa = require('../controller/administrador')
-var verificaLoginAdm = require('../middlewares/authAdmin')
-var superAdm = require('../middlewares/authAdmin')
+// ⚙️ Multer com diskStorage: mantém extensão e salva em /public/uploads
+const storage = multer.diskStorage({
+  destination: path.join(__dirname, '../public/uploads'),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname) || '';
+    const base = path.basename(file.originalname, ext).replace(/[^\w.-]/g, '_');
+    const unique = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    cb(null, `${base}-${unique}${ext}`);
+  }
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  fileFilter: (req, file, cb) => {
+    if (!file.mimetype || !file.mimetype.startsWith('image/')) {
+      return cb(new Error('Apenas imagens são permitidas'));
+    }
+    cb(null, true);
+  }
+});
 
+// deps que o controller precisa
+const prisma = require('../lib/prisma');
+const axios = require('axios');
 
-const uploads = require('multer')({ dest: 'public/uploads/' })
+// sua classe
+const SuperAdminController = require('../controller/administrador');
 
+// instancia com deps
+const admin = new SuperAdminController({ prisma, axios });
 
-router.get('/admin', verificaLoginAdm, empresa.administrador)
-router.get('/loginempresa', empresa.loginEmpresa)
-router.post('/loginempresa', empresa.loginEmpresaPost)
-router.get('/enviocadastro', empresa.criarUsuarioGet)
-router.post('/enviocadastro', empresa.criando)
-router.get('/produtos',verificaLoginAdm, empresa.produtosAdmin)
-router.get('/produtos/criar', verificaLoginAdm,  empresa.criarProdutosAdmin)
-router.post('/produtos/criar', uploads.single('imagem'), verificaLoginAdm, empresa.criarProdutoAdminPost)
-router.get('/produtos/:idProduto/edit',verificaLoginAdm, empresa.produtoEditId)
-router.get('/produtos/:idProduto', verificaLoginAdm, empresa.verProuto)
-router.post('/produtos/:idProduto/edit', verificaLoginAdm, uploads.single('imagem'), empresa.editProdutoId)
-router.get('/produtos/:idProduto/remover', verificaLoginAdm, empresa.removerProdutoAdmin)
-router.get('/categorias',verificaLoginAdm, empresa.categoriaAdmin)
-router.get('/categorias/criar',verificaLoginAdm, empresa.categoriaCriar)
-router.post('/categorias/criar',verificaLoginAdm,uploads.single('imagemCategoria'), empresa.categoriaCriarPost)
-router.get('/categorias/:idCategoria/edit', verificaLoginAdm, empresa.categoriaEditId)
-router.post('/categorias/:idCategoria/edit',verificaLoginAdm,empresa.categoriaEditPost)
-router.get('/categorias/:idCategoria', verificaLoginAdm, empresa.categoriaId)
-router.get('/categorias/:idCategoria/remove',verificaLoginAdm, empresa.categoriaRemoveId)
-router.get('/json', empresa.jsonPedido)
-router.get('/promo', verificaLoginAdm, empresa.favorito)
-router.get('/favoritar/:idProduto', verificaLoginAdm, empresa.favoritar)
+// ✅ middleware: usa o requireAdmin modular (e INVOCADO)
+const requireAdmin = require('../middlewares/auth/requireAdmin');
+const onlyAdmin = requireAdmin({ allowEmails: [process.env.ADMIN_EMAIL] });
 
+// Dashboard / Auth
+router.get('/admin', onlyAdmin, admin.administrador.bind(admin));
+router.get('/loginempresa', admin.loginEmpresa.bind(admin));
+router.post('/loginempresa', admin.loginEmpresaPost.bind(admin));
 
-module.exports = router
+// Usuário admin (cadastro de empresa)
+router.get('/enviocadastro', onlyAdmin, admin.criarUsuarioGet.bind(admin));
+router.post('/enviocadastro', onlyAdmin, admin.criando.bind(admin));
+
+// Produtos
+router.get('/produtos', onlyAdmin, admin.produtosAdmin.bind(admin));
+router.get('/produtos/criar', onlyAdmin, admin.criarProdutosAdmin.bind(admin));
+router.post('/produtos/criar', onlyAdmin, upload.single('imagem'), admin.criarProdutoAdminPost.bind(admin));
+router.get('/produtos/:idProduto/edit', onlyAdmin, admin.produtoEditId.bind(admin));
+router.post('/produtos/:idProduto/edit', onlyAdmin, upload.single('imagem'), admin.editProdutoId.bind(admin));
+router.get('/produtos/:idProduto/remover', onlyAdmin, admin.removerProdutoAdmin.bind(admin));
+router.get('/produtos/:idProduto', onlyAdmin, admin.verProuto.bind(admin)); // mantém o nome que está no controller
+
+// Categorias
+router.get('/categorias', onlyAdmin, admin.categoriaAdmin.bind(admin));
+router.get('/categorias/criar', onlyAdmin, admin.categoriaCriar.bind(admin));
+router.post('/categorias/criar', onlyAdmin, upload.single('imagemCategoria'), admin.categoriaCriarPost.bind(admin));
+router.get('/categorias/:idCategoria/edit', onlyAdmin, admin.categoriaEditId.bind(admin));
+router.post('/categorias/:idCategoria/edit', onlyAdmin, upload.single('imagemCategoria'), admin.categoriaEditPost.bind(admin));
+router.get('/categorias/:idCategoria/remove', onlyAdmin, admin.categoriaRemoveId.bind(admin));
+router.get('/categorias/:idCategoria', onlyAdmin, admin.categoriaId.bind(admin));
+
+// Outros
+router.get('/promo', onlyAdmin, admin.favorito.bind(admin));
+router.get('/favoritar/:idProduto', onlyAdmin, admin.favoritar.bind(admin));
+router.get('/json', admin.jsonPedido.bind(admin)); // pública (ajuste se quiser proteger)
+
+module.exports = router;

@@ -1,0 +1,97 @@
+<!-- views/produtos/detalhe.ejs -->
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <%- include("../partials/head") %>
+  <body>
+    <%- include("../partials/header") %>
+
+    <main class="container" style="margin-top:88px; min-height:60vh">
+      <a href="/produtos" class="btn btn-link">&larr; Voltar</a>
+
+      <div class="row mt-3">
+        <div class="col-md-5">
+          <% 
+            function fixUrl(u){
+              if(!u) return '/img/no-image.png';
+              u = String(u).trim().replace(/^public[\\/]/i,'').replace(/\\/g,'/');
+              if (!u.startsWith('/')) u = '/' + u;
+              if (!/^\/(uploads|img)\//.test(u)) u = '/uploads/' + u.replace(/^\//,'');
+              return u;
+            }
+            const src = fixUrl(produto && produto.imagem);
+          %>
+          <img
+            src="<%= src %>"
+            alt="<%= (produto && produto.nome) || 'Imagem do produto' %>"
+            class="img-fluid rounded d-block mx-auto"
+            style="max-width: 90%; height: auto;"
+            loading="lazy"
+          />
+        </div>
+
+        <div class="col-md-7">
+          <h1 class="mb-2"><%= (produto && produto.nome) || "Produto" %></h1>
+
+          <div class="mb-2">
+            <a href="/produtos/<%= produto.id %>" class="text-muted" data-abc="true">
+              <%= (produto && produto.categoria && produto.categoria.nome) || "Categoria" %>
+            </a>
+          </div>
+
+          <div class="d-flex align-items-center mb-2">
+            <i class="fa fa-star star"></i>
+            <i class="fa fa-star star"></i>
+            <i class="fa fa-star star"></i>
+            <i class="fa fa-star star"></i>
+            <!-- se quiser meia estrela, adicione: <i class="fa fa-star-half-o star"></i> -->
+          </div>
+          <div class="text-muted mb-3">34 reviews</div>
+
+          <p class="lead"><%= (produto && produto.descricao) || "Sem descrição." %></p>
+
+          <h3 class="mb-3 font-weight-semibold">
+            R$
+            <%= (typeof produto?.valor === 'number'
+                  ? produto.valor
+                  : Number(produto && produto.valor || 0)
+                ).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) %>
+          </h3>
+
+          <div class="mb-3">
+            QTD:
+            <input
+              id="qtd-detalhe"
+              type="number"
+              class="bg-light"
+              value="1"
+              min="1"
+              max="10"
+              style="width: 80px; text-align:center;"
+            />
+          </div>
+
+          <button
+            id="btn-add-cart"
+            type="button"
+            class="btn bg-cart"
+            onclick="addProduto('<%= produto.nome %>', document.getElementById('qtd-detalhe').value, '<%= produto.valor %>','<%= produto.id %>')"
+          >
+            <i class="fa fa-cart-plus mr-2"></i> Add to cart
+          </button>
+
+          <!-- Se quiser mostrar “detalhes técnicos”, pode usar uma lista:
+          <ul class="mt-4">
+            <li>Código: <%= produto.id %></li>
+            <li>Categoria: <%= (produto.categoria && produto.categoria.nome) || "—" %></li>
+            <li>Estoque: <%= produto.quantidade ?? 0 %></li>
+          </ul>
+          -->
+        </div>
+      </div>
+    </main>
+
+    <%- include("../partials/footer") %>
+    <!-- garante o addProduto -->
+    <script src="/js/carrinho.js"></script>
+  </body>
+</html>

@@ -1,3 +1,4 @@
 node_modules
 payment.js
 /generated/prisma
+.env

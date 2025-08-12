@@ -1,72 +1,76 @@
-var createError = require('http-errors');
-var express = require('express');
-var path = require('path');
-var cookieParser = require('cookie-parser');
-const bodyParser = require('body-parser')
-var logger = require('morgan');
-var session = require('express-session')
-const passport = require('passport')
-var flash = require('express-flash');
-var nodemailer = require('nodemailer')
-const cors = require("cors");
-var cookieParser = require('cookie-parser')
+// app.js
+require('dotenv').config();
+const createError = require('http-errors');
+const express = require('express');
+const path = require('path');
+const cookieParser = require('cookie-parser');
+const logger = require('morgan');
+const session = require('express-session');
+const passport = require('passport');
+const flash = require('express-flash');
+const cors = require('cors');
 
-
-var app = express();
+const app = express();
 
 // view engine setup
 app.set('views', path.join(__dirname, 'views'));
 app.set('view engine', 'ejs');
 
-app.use(session({
-  secret: '1212',
-  resave: false,
-  saveUninitialized: false
-}))
-
-app.use(flash());
-app.use(cors())
-app.use(passport.initialize())
-app.use(passport.session())
-app.use(bodyParser.urlencoded({extended:true}))
-
-
+// Middlewares base
 app.use(logger('dev'));
+app.use(cors());
+
+// Body parsers (dispensa body-parser separado)
 app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
-app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.urlencoded({ extended: true }));
 
-// Esse middleware serve para adicionar os dados do login de forma que esteja acessivel em todos os arquivo EJS
-app.use(function adicionaUserNoRender(req, res, next){
-  res.locals.estaLogado = req.session.estaLogado
-  res.locals.usuarioLogado = req.session.usuarioLogado
-  next()
-})
+// Cookies e sessão
+app.use(cookieParser());
+app.use(session({
+  secret: process.env.SESSION_SECRET || '1212',
+  resave: false,
+  saveUninitialized: false,
+}));
 
+// Flash e Passport
+app.use(flash());
+app.use(passport.initialize());
+app.use(passport.session());
 
+// Arquivos estáticos
+app.use(express.static(path.join(__dirname, 'public')));
 
-
-app.use('/', require('./routes/usuario'));
-app.use('/superadmin', require('./routes/superadmin'))
-app.use('/pedidos', require('./routes/pedidos'))
-app.use('/api', require('./routes/api'))
-app.use('/pass', require('./routes/pass'))
-
-
-// catch 404 and forward to error handler
-app.use(function(req, res, next) {
-  next(createError(404));
+// Deixa info de login acessível nas views
+app.use(function adicionaUserNoRender(req, res, next) {
+  res.locals.estaLogado   = req.session.estaLogado;
+  res.locals.usuarioLogado = req.session.usuarioLogado;
+  next();
 });
 
-// error handler
-app.use(function(err, req, res, next) {
-  // set locals, only providing error in development
-  res.locals.message = err.message;
-  res.locals.error = req.app.get('env') === 'development' ? err : {};
+// Defaults seguros para views que esperam arrays
+app.use((req, res, next) => {
+  if (typeof res.locals.categoria === 'undefined') res.locals.categoria = [];
+  if (typeof res.locals.produtos  === 'undefined') res.locals.produtos  = [];
+  next();
+});
 
-  // render the error page
+// Rotas
+app.use('/', require('./routes/usuario'));
+app.use('/superadmin', require('./routes/superadmin'));
+app.use('/pedidos', require('./routes/pedidos'));
+app.use('/api', require('./routes/api'));
+app.use('/pass', require('./routes/pass'));
+
+// 404 (mais amigável; se preferir o createError, pode voltar)
+app.use((req, res) => {
+  res.status(404).render('form-servico-erro', { mensagemErro: 'Rota não encontrada' });
+});
+
+// Error handler
+app.use(function(err, req, res, next) {
+  res.locals.message = err.message;
+  res.locals.error   = req.app.get('env') === 'development' ? err : {};
+
   res.status(err.status || 500);
   res.render('error');
 });
