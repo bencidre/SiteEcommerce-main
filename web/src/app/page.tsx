@@ -1,48 +1,44 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { listCategorias, listProdutos } from "../../lib/api";
+import HeroSimple from "../../src/components/HeroCarousel";
 import CategoryBar from "@/components/CategoryBar";
 import ProductCardSmall from "@/components/ProductCardSmall";
-import HeroCarousel from "@/components/HeroCarousel";
+import { listCategorias, listProdutos } from "../lib/api";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  // Fallback pra não quebrar se o back cair
-  const [catRes, prodRes] = await Promise.allSettled([listCategorias(), listProdutos()]);
+  // tolerante ao formato { categorias: [...] } / { produtos: [...] } ou array direto
+  const catRes = await listCategorias().catch(() => ([] as any));
+  const categorias = (catRes as any).categorias ?? catRes ?? [];
 
-  const categorias =
-    catRes.status === "fulfilled" && Array.isArray(catRes.value?.categorias)
-      ? catRes.value.categorias
-      : [];
+  const prodRes = await listProdutos().catch(() => ([] as any));
+  const produtos = (prodRes as any).produtos ?? prodRes ?? [];
 
-  const produtos =
-    prodRes.status === "fulfilled" && Array.isArray(prodRes.value?.produtos)
-      ? prodRes.value.produtos
-      : [];
-
-  const slides = ["/banners/hero-1.png", "/banners/hero-2.png", "/banners/hero-3.png"]; // coloque em /public/banners
+  const slides = ["/banners/hero-1.png", "/banners/hero-2.png", "/banners/hero-3.png"];
 
   return (
-    <main className="min-h-screen bg-gray-50">
-      {/* HERO */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-4">
-        <HeroCarousel slides={slides} className="mb-6" />
-      </section>
+    <main>
+      {/* HERO (apenas imagens, sem efeito) */}
+      <HeroSimple slides={slides} />
 
       {/* Categorias */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <section className="container mx-auto px-4">
         <CategoryBar categorias={categorias} />
       </section>
 
-      {/* Novidades */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
-        <h2 className="text-center text-2xl font-semibold tracking-tight text-gray-900">Novidades</h2>
-        <div className="mt-6 grid justify-items-center gap-6 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))] max-w-6xl mx-auto">
+      {/* Novidades + Grid centralizado */}
+      <section className="container mx-auto px-4 py-8">
+        <h2 className="text-center text-2xl font-semibold tracking-tight">Novidades</h2>
+        <p className="mt-2 text-center text-gray-500">Produtos recém-chegados</p>
+
+        <div className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 justify-items-center">
           {produtos.map((p: any) => (
             <ProductCardSmall key={p.id} p={p} />
           ))}
           {produtos.length === 0 && (
-            <p className="text-sm text-gray-500">Sem produtos no momento.</p>
+            <div className="col-span-full text-center text-sm text-gray-500">
+              Nenhum produto encontrado.
+            </div>
           )}
         </div>
       </section>

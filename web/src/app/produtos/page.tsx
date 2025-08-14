@@ -1,33 +1,23 @@
-/* eslint-disable @next/next/no-html-link-for-pages */
-import { getProduto } from "../../../lib/api";
-import { notFound } from "next/navigation";
+import { listProdutos } from "@/lib/api";
+import ProductCardSmall from "@/components/ProductCardSmall";
 
-export default async function ProdutoDetalhe({ params }: { params: { id: string } }) {
-  const { produto } = await getProduto(params.id).catch(() => ({ produto: null }));
-  if (!produto) return notFound();
+export const dynamic = "force-dynamic";
 
-  const src = produto.imagem
-    ? (produto.imagem.startsWith("/") ? produto.imagem : `/uploads/${produto.imagem}`)
-    : "/img/no-image.png";
+export default async function ProdutosPage() {
+  const produtos = await listProdutos();
 
   return (
-    <main className="mx-auto my-8 max-w-5xl">
-      <a href="/" className="text-sm text-gray-500 hover:underline">← Voltar</a>
-      <div className="mt-4 grid gap-6 md:grid-cols-2">
-        <div className="rounded-xl border bg-white p-4">
-          <div className="aspect-square overflow-hidden rounded-lg bg-gray-100">
-            <img src={src} alt={produto.nome ?? "Produto"} className="h-full w-full object-contain" />
-          </div>
+    <main className="container mx-auto px-4 py-8">
+      <h1 className="mb-6 text-2xl font-semibold">Produtos</h1>
+      {!produtos.length ? (
+        <p className="text-gray-500">Nenhum produto encontrado.</p>
+      ) : (
+        <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+          {produtos.map((p) => (
+            <ProductCardSmall key={p.id} p={p} />
+          ))}
         </div>
-        <div className="rounded-xl border bg-white p-4">
-          <h1 className="text-2xl font-semibold">{produto.nome ?? "Produto"}</h1>
-          <p className="mt-2 text-sm text-gray-500">{produto.categoria?.nome ?? "Categoria"}</p>
-          <div className="mt-4 text-2xl font-bold text-emerald-700">
-            R$ {(produto.valor ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-          </div>
-          <p className="mt-4 text-gray-700">{produto.descricao ?? "Sem descrição."}</p>
-        </div>
-      </div>
+      )}
     </main>
   );
 }

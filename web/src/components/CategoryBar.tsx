@@ -1,21 +1,32 @@
-type Categoria = { id: number; nome: string | null; imagem: string | null };
+import Link from "next/link";
+import { fixUrl } from "@/lib/fixUrl";
+import { Categoria } from "@/types";
 
-export default function CategoryBar({ categorias }: { categorias: Categoria[] }) {
-  if (!categorias?.length) return null;
+export default function CategoryBar({ categorias = [] as Categoria[] }) {
+  if (!categorias.length) return null;
+
   return (
-    <section className="mx-auto mt-6 max-w-7xl px-4">
-      <div className="no-scrollbar flex gap-4 overflow-x-auto py-2">
-        {categorias.map((c) => {
-          const src = c.imagem
-            ? (c.imagem.startsWith("/") ? c.imagem : `/uploads/${c.imagem}`)
-            : "/img/no-image.png";
-          return (
-            <div key={c.id} className="flex min-w-[140px] items-center gap-3 rounded-xl border bg-white px-3 py-2 shadow-sm">
-              <img src={src} alt={c.nome ?? "Categoria"} className="h-10 w-10 rounded-full object-cover" />
-              <span className="text-sm font-medium">{c.nome ?? "—"}</span>
-            </div>
-          );
-        })}
+    <section className="w-full bg-white border-y">
+      <div className="container mx-auto px-4 py-3">
+        <ul className="flex gap-4 overflow-x-auto no-scrollbar">
+          {categorias.map((c) => (
+            <li key={c.id}>
+              <Link
+                href={`/categorias/${c.id}`}
+                className="group flex items-center gap-2 rounded-full border px-3 py-1 hover:bg-gray-50"
+              >
+                <img
+                  src={fixUrl(c.imagem)}
+                  alt={c.nome}
+                  className="h-8 w-8 rounded-full object-cover"
+                />
+                <span className="text-sm font-medium group-hover:text-gray-900">
+                  {c.nome}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
