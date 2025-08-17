@@ -1,7 +1,17 @@
-'use client';
+// src/app/providers.tsx
+"use client";
 
-import { CartProvider } from '@/components/cart/CartContext';
+import * as React from "react";
+import { AuthProvider } from "@/lib/auth-context";
+import { CartProvider } from "@/context/cart"; // <- importe do seu contexto de carrinho
 
 export default function Providers({ children }: { children: React.ReactNode }) {
-  return <CartProvider>{children}</CartProvider>;
+  // Se o carrinho for dependente do usuário logado, mantenha CartProvider dentro do AuthProvider.
+  return (
+    <AuthProvider>
+      <CartProvider>
+        {children}
+      </CartProvider>
+    </AuthProvider>
+  );
 }

@@ -1,24 +1,25 @@
 // src/app/layout.tsx
-import type { Metadata } from "next";
-import "./globals.css";
-import { CartProvider } from "@/context/cart";
-import Header from "@/components/Header";
-import Footer from "@/components/Footer";
+import type { Metadata } from 'next';
+import Providers from './providers';
+import Header from '@/components/Header';
+import Footer from '@/components/Footer'; // <- importe o Footer
+import './globals.css';
 
-export const metadata: Metadata = {
-  title: "Minha Loja",
-  description: "E-commerce",
-};
+export const metadata: Metadata = { title: 'Ecommerce', description: 'Loja' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-BR">
-      <body className="min-h-screen bg-gray-50 text-gray-900">
-        <CartProvider>
+      {/* body vira um flex container em coluna para “grudar” o footer no fim */}
+      <body className="min-h-screen flex flex-col">
+        <Providers>
           <Header />
-          {children}
+          {/* main cresce para ocupar o espaço disponível */}
+          <main className="flex-1">
+            {children}
+          </main>
           <Footer />
-        </CartProvider>
+        </Providers>
       </body>
     </html>
   );

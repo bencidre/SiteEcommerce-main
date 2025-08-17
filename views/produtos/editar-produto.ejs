@@ -1,50 +1,75 @@
 <!DOCTYPE html>
 <html lang="en">
 
-    <%- include("../partials/head")%>
+  <%- include("../partials/head") %>
 
-<body>
+  <body>
     <%- include("../partials/header") %>
-        <section class="contato">
-            <div class="container">
-                <h1>Editar produto <%= produto.nome %> </h1>
 
-                <div class="align-row">
-                    <form method="POST">
+    <section class="contato">
+      <div class="container">
+        <h1>Editar produto <%= produto.nome %></h1>
 
+        <div class="align-row">
+          <!-- importante: multipart para upload -->
+          <form method="POST" enctype="multipart/form-data">
+            <!-- Categoria -->
+            <label for="categoria_id">Selecione uma categoria</label>
+            <select name="categoria_id" id="categoria_id" required>
+              <% categorias.forEach(categoria => { %>
+                <option value="<%= categoria.id %>" <%= (categoria.id === produto.categoria_id) ? 'selected' : '' %>>
+                  <%= categoria.nome %>
+                </option>
+              <% }) %>
+            </select>
 
-                        <label for="">Selecione uma categoria</label>
-                        <select name="categoria_id" id="categoria_id"  > 
-                            <% categorias.forEach(categoria => { %> 
-                            <option value="<%= categoria.id %>" 
-                                <% if(categoria.id == produto.categoria_id){ %>
-                                 selected
-                                 <% } %> 
-                                 ><%= categoria.nome %></option>
-                                <% }) %> 
-                            </select>
+            <!-- Usuário (mantém compat) -->
+            <input type="hidden" id="usuario_id" name="usuario_id" value="<%= usuario.id %>" readonly="true">
 
-                          
-                          <input type="hidden" id="usuario_id" name="usuario_id" value="<%= usuario.id %>" readonly=“true”>
-                          
-                        <label for="nome">Nome</label>
-                        <input type="text" id="nome" name="nome" value="<%= produto.nome %>">
+            <!-- Nome -->
+            <label for="nome">Nome</label>
+            <input type="text" id="nome" name="nome" value="<%= produto.nome || '' %>" required>
 
-                        <label for="descricao">descricao</label>
-                        <textarea name="descricao" id="descricao" required><%= produto.descricao %></textarea>
+            <!-- Descrição -->
+            <label for="descricao">Descrição</label>
+            <textarea name="descricao" id="descricao" required><%= produto.descricao || '' %></textarea>
 
-                        <label for="valor">Valor</label>
-                        <input type="number" id="valor" name="valor" value="<%= produto.valor %>" >
-                        
-                        <hr>
-                        <button style="width: 100px;" type="submit" class="btn btn-primary">enviar</button>
-                    </form>
-                    
-                </div>
+            <!-- Preço (valor em Int no schema; use step 1) -->
+            <label for="valor">Valor</label>
+            <input type="number" id="valor" name="valor" min="0" step="1" value="<%= produto.valor || 0 %>" required>
+
+            <!-- Estoque -->
+            <label for="estoque">Estoque</label>
+            <input type="number" id="estoque" name="estoque" min="0" step="1" value="<%= produto.quantidade || 0 %>" required>
+
+            <!-- Ativo (só ficará ativo se estoque > 0 no server) -->
+            <div style="margin: 8px 0;">
+              <input type="checkbox" id="ativo" name="ativo" <%= produto.ativo ? 'checked' : '' %> >
+              <label for="ativo">Produto ativo</label>
+              <small style="display:block;opacity:.7;">
+                Obs: mesmo marcado, ficará inativo se o estoque for 0.
+              </small>
             </div>
-        </section>
+
+            <!-- Imagem atual + upload -->
+            <% if (produto.imagem) { %>
+              <div style="margin: 10px 0;">
+                <strong>Imagem atual:</strong><br>
+                <img src="<%= produto.imagem %>" alt="Imagem do produto" style="max-width: 200px; height: auto; border: 1px solid #eee; border-radius: 6px;">
+              </div>
+            <% } %>
+
+            <label for="imagem">Nova imagem (opcional)</label>
+            <!-- nome do campo compatível com o backend (getUploadFiles aceita 'imagens' e 'imagem') -->
+            <input type="file" id="imagem" name="imagem" accept="image/*">
+
+            <hr>
+            <button style="width: 120px;" type="submit" class="btn btn-primary">Salvar</button>
+          </form>
+        </div>
+      </div>
+    </section>
 
     <%- include("../partials/footer") %>
-</body>
-
+  </body>
 </html>

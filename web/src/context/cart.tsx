@@ -1,79 +1,99 @@
-// src/context/cart.tsx
 "use client";
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
-import type { Produto } from "@/src/lib/api";
 
-export type CartItem = {
-  id: number;
+export type Produto = {
+  id: number | string;
   nome: string;
-  preco: number;
+  valor: number | string | null;
   imagem?: string | null;
-  qtd: number;
+  categoria?: { id?: number | string; nome?: string };
 };
 
-type CartCtx = {
+export type CartItem = Produto & { qty: number };
+
+type CartState = {
   items: CartItem[];
-  add: (p: Produto, qtd?: number) => void;
-  remove: (id: number) => void;
+  add: (p: Produto, qty?: number) => void;
+  setQty: (id: number | string, qty: number) => void;
+  remove: (id: number | string) => void;
   clear: () => void;
-  total: number;
-  count: number;
+  totalQty: number;
+  totalPrice: number;
 };
 
-const Ctx = createContext<CartCtx | null>(null);
+const Ctx = createContext<CartState | null>(null);
+const STORAGE_KEY = "cart:v1";
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
 
+  // carrega do localStorage
   useEffect(() => {
     try {
-      const raw = localStorage.getItem("cart:v1");
-      if (raw) setItems(JSON.parse(raw));
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setItems(parsed);
+      }
     } catch {}
   }, []);
 
+  // salva no localStorage
   useEffect(() => {
-    localStorage.setItem("cart:v1", JSON.stringify(items));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    } catch {}
   }, [items]);
 
-  const add: CartCtx["add"] = (p, qtd = 1) => {
-    if (!p?.id) return;
-    setItems((prev) => {
-      const i = prev.findIndex((x) => x.id === p.id);
-      if (i >= 0) {
-        const clone = [...prev];
-        clone[i] = { ...clone[i], qtd: clone[i].qtd + qtd };
-        return clone;
+  function add(p: Produto, qty = 1) {
+    setItems((curr) => {
+      const id = String(p.id);
+      const idx = curr.findIndex((i) => String(i.id) === id);
+      if (idx >= 0) {
+        const copy = [...curr];
+        copy[idx] = { ...copy[idx], qty: Math.min(copy[idx].qty + qty, 99) };
+        return copy;
       }
-      return [
-        ...prev,
-        {
-          id: p.id,
-          nome: p.nome,
-          preco: Number(p.valor ?? 0),
-          imagem: p.imagem ?? null,
-          qtd,
-        },
-      ];
+      return [...curr, { ...p, qty: Math.min(Math.max(qty, 1), 99) }];
     });
-  };
+  }
 
-  const remove = (id: number) => setItems((prev) => prev.filter((x) => x.id !== id));
-  const clear  = () => setItems([]);
+  function setQty(id: number | string, qty: number) {
+    setItems((curr) =>
+      curr
+        .map((i) =>
+          String(i.id) === String(id) ? { ...i, qty: Math.min(Math.max(qty, 1), 99) } : i
+        )
+        .filter((i) => i.qty > 0)
+    );
+  }
 
-  const total = useMemo(() => items.reduce((s, it) => s + it.preco * it.qtd, 0), [items]);
-  const count = useMemo(() => items.reduce((s, it) => s + it.qtd, 0), [items]);
+  function remove(id: number | string) {
+    setItems((curr) => curr.filter((i) => String(i.id) !== String(id)));
+  }
 
-  return (
-    <Ctx.Provider value={{ items, add, remove, clear, total, count }}>
-      {children}
-    </Ctx.Provider>
+  function clear() {
+    setItems([]);
+  }
+
+  const totalQty = useMemo(() => items.reduce((acc, it) => acc + it.qty, 0), [items]);
+  const totalPrice = useMemo(
+    () =>
+      items.reduce((acc, it) => {
+        const v = Number(it.valor || 0);
+        return acc + v * it.qty;
+      }, 0),
+    [items]
   );
+
+  const value: CartState = { items, add, setQty, remove, clear, totalQty, totalPrice };
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-export function useCart() {
-  const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("useCart precisa estar dentro do <CartProvider>");
-  return ctx;
-}
+export const useCart = () => {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useCart deve estar dentro do CartProvider");
+  return v;
+};

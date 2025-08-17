@@ -2,53 +2,74 @@
 const axios = require('axios');
 const prisma = require('../lib/prisma');
 
+// 🔒 Produtos visíveis ao público
+const PUBLIC_PRODUCT_FILTER = { ativo: true, quantidade: { gt: 0 } };
+
 async function index(req, res) {
   try {
-    const produtos = await prisma.produto.findMany();
+    const produtos = await prisma.produto.findMany({
+      where: PUBLIC_PRODUCT_FILTER,
+      orderBy: { createdAt: 'desc' },
+      // include: { categoria: true }, // habilite se precisar
+    });
     res.send({ produtos });
   } catch (error) {
+    console.error('[api.index]', error);
     res.sendStatus(404);
   }
 }
 
 async function promo(req, res) {
   try {
-    const products = await prisma.favoritoProduto.findMany({
+    // Busca favoritos cujos produtos estejam públicos
+    const favoritos = await prisma.favoritoProduto.findMany({
+      where: { addfavo: { is: PUBLIC_PRODUCT_FILTER } }, // 👈 ajuste aqui
       include: { addfavo: true },
+      orderBy: { id: 'desc' },
     });
+
+    // Retorna somente os produtos
+    const products = favoritos.map(f => f.addfavo).filter(Boolean);
     res.send({ products });
   } catch (error) {
+    console.error('[api.promo]', error);
     res.sendStatus(404);
   }
 }
 
 async function carrinho(req, res) {
   try {
-    const page = parseInt(req.query.page) || 0;
-    const usuario = req.session.usuarioLogado.id;
+    const page = Number.parseInt(req.query.page, 10) || 0;
+    const usuario = req.session?.usuarioLogado?.id || null;
 
+    const PAGE_SIZE = 4;
     const total = await prisma.carrinho.count();
     const orders = await prisma.carrinho.findMany({
-      skip: page * 4,
-      take: 4,
+      skip: page * PAGE_SIZE,
+      take: PAGE_SIZE,
+      orderBy: { createdAt: 'desc' },
     });
 
-    const totalPages = Math.ceil(total / 4);
+    const totalPages = Math.ceil(total / PAGE_SIZE);
     res.render('usuariocomum/admin-usuario-pedido', {
       totalPages,
       orders,
       usuario,
     });
   } catch (error) {
+    console.error('[api.carrinho]', error);
     res.send(error);
   }
 }
 
 async function login(req, res) {
   try {
-    const usuarios = await prisma.usuarioComum.findMany();
+    const usuarios = await prisma.usuarioComum.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
     res.send({ usuarios });
   } catch (error) {
+    console.error('[api.login]', error);
     res.sendStatus(404);
   }
 }
@@ -58,6 +79,7 @@ async function cep(req, res) {
     const r = await axios.get('https://viacep.com.br/ws/01001000/json');
     res.send(r.data);
   } catch (error) {
+    console.error('[api.cep]', error);
     res.sendStatus(404);
   }
 }

@@ -1,5 +1,51 @@
 const bcrypt = require('bcrypt');
 
+/** Helpers ---------------------------- */
+function toInt(n) {
+  if (n === undefined || n === null || n === '') return 0;
+  const x = Number.parseInt(String(n), 10);
+  return Number.isNaN(x) ? 0 : x;
+}
+
+function computeAtivo(ativoInput, quantidadeNumber) {
+  return toBool(ativoInput) && toInt(quantidadeNumber) > 0;
+}
+
+function getUploadFiles(req, names = ['imagens', 'imagem']) {
+  // upload.any() => req.files é array
+  if (Array.isArray(req.files)) {
+    return req.files.filter(f => names.includes(f.fieldname));
+  }
+  // upload.fields(...) => req.files é objeto { nome: [files] }
+  if (req.files && typeof req.files === 'object') {
+    return names.flatMap(n => req.files[n] || []);
+  }
+  // upload.single(...) fallback
+  if (req.file && names.includes(req.file.fieldname || 'imagem')) {
+    return [req.file];
+  }
+  return [];
+}
+
+// Aceita "1234.56" ou "1.234,56" (BR) e também números já como Number
+function toMoneyNumber(v) {
+  if (v === undefined || v === null || v === '') return 0;
+  if (typeof v === 'number') return v;
+  let s = String(v).trim();
+  if (s.includes(',') && (s.includes('.') || s.match(/,\d{1,2}$/))) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  }
+  const n = Number.parseFloat(s);
+  return Number.isNaN(n) ? 0 : n;
+}
+
+// Converte checkbox ("on"/true) em boolean
+function toBool(v) {
+  if (typeof v === 'boolean') return v;
+  return v === 'on' || v === 'true' || v === '1';
+}
+
+/** Controller ------------------------- */
 class SuperAdminController {
   constructor({ prisma, axios }) {
     this.prisma = prisma;
@@ -9,7 +55,6 @@ class SuperAdminController {
   // ============================
   // AUTH / DASHBOARD
   // ============================
-  // GET /superadmin/loginempresa
   loginEmpresa(req, res) {
     if (req.query.fail) {
       return res.render('form-servico-erro', { mensagemErro: 'erro no login' });
@@ -17,12 +62,10 @@ class SuperAdminController {
     return res.render('login-empresa');
   }
 
-  // POST /superadmin/loginempresa
   async loginEmpresaPost(req, res) {
     try {
       const { email, senha } = req.body;
 
-      // Admin vem do model Usuario
       let user = null;
       try {
         user = await this.prisma.usuario.findUnique({ where: { email } });
@@ -38,7 +81,6 @@ class SuperAdminController {
         return res.render('form-servico-erro', { mensagemErro: 'Senha inválida' });
       }
 
-      // Seta sessão no formato esperado pelo requireAdmin
       req.session.estaLogado = true;
       req.session.usuarioLogado = {
         id: user.id,
@@ -57,7 +99,6 @@ class SuperAdminController {
     }
   }
 
-  // GET /superadmin/admin
   async administrador(req, res) {
     try {
       const logado = req.session?.usuarioLogado?.id;
@@ -75,26 +116,23 @@ class SuperAdminController {
   // ============================
   // PRODUTOS
   // ============================
-  // GET /superadmin/produtos
   async produtosAdmin(req, res) {
     try {
       const usuarioId = req.session.usuarioLogado.id;
 
-      const calca = await this.prisma.produto.findMany({
+      const produtos = await this.prisma.produto.findMany({
         orderBy: { createdAt: 'desc' },
       });
 
       const usuario = await this.prisma.usuario.findUnique({ where: { id: usuarioId } });
 
-      // Mantém 'calca' por compatibilidade da view; também passo 'produtos'
-      return res.render('produtos/admin-produtos', { calca, produtos: calca, usuario });
+      return res.render('produtos/admin-produtos', { calca: produtos, produtos, usuario });
     } catch (error) {
       console.error('[superadmin.produtosAdmin]', error);
-      return res.render('produtos/admin-produtos');
+      return res.render('produtos/admin-produtos', { calca: [], produtos: [] });
     }
   }
 
-  // GET /superadmin/produtos/criar
   async criarProdutosAdmin(req, res, next) {
     try {
       const usuarioId = req.session?.usuarioLogado?.id;
@@ -103,41 +141,95 @@ class SuperAdminController {
         usuarioId ? this.prisma.usuario.findUnique({ where: { id: usuarioId } }) : null,
       ]);
 
-      // Use esta view para o form (ajuste se usa outra)
-      return res.render('superadmin/produtos/criar', { categorias, usuario });
-    } catch (e) { console.error('[criarProdutosAdmin]', e); next(e); }
+      return res.render('superadmin/produtos/criar', {
+        titulo: 'Criar produto',
+        categorias,
+        usuario,
+        old: {},
+        errors: [],
+        success: req.flash ? req.flash('success') : null,
+        error: req.flash ? req.flash('error') : null,
+        csrfToken: req.csrfToken ? req.csrfToken() : null,
+        produto: null,
+      });
+    } catch (e) {
+      console.error('[criarProdutosAdmin]', e);
+      return next(e);
+    }
   }
 
-  // POST /superadmin/produtos/criar
   async criarProdutoAdminPost(req, res, next) {
     try {
-      const { nome, descricao, valor, quantidade, categoria_id, usuario_id } = req.body;
+      const {
+        nome,
+        descricao,
+        preco,                // novo
+        valor,                // antigo
+        estoque,              // novo
+        quantidade,           // antigo
+        categoriaId,          // novo
+        categoria_id,         // antigo
+        usuario_id,           // opcional
+        ativo,                // checkbox
+      } = req.body;
 
-      // multer salva em public/uploads/<filename> → URL pública: /uploads/<filename>
-      const imagem = req.file ? `/uploads/${req.file.filename}` : null;
+      const files = getUploadFiles(req, ['imagens', 'imagem']).slice(0, 5);
+      const imagemPrincipal = files[0]?.filename ? `/uploads/${files[0].filename}` : null;
+
+      const valorNumber = toMoneyNumber(preco ?? valor);
+      const valorInt    = Math.round(valorNumber);     // Prisma: Int
+      const qtdNumber   = toInt(estoque ?? quantidade);
+      const catId       = (categoriaId ?? categoria_id) ? toInt(categoriaId ?? categoria_id) : null;
+      const sessUserId  = req.session?.usuarioLogado?.id || null;
+      const usuarioId   = usuario_id || sessUserId;
+
+      // calcula ativo efetivo: checkbox + estoque > 0
+      const ativoEfetivo = computeAtivo(ativo, qtdNumber);
+
+      const errors = [];
+      if (!nome) errors.push({ msg: 'Nome é obrigatório.' });
+      if (!descricao) errors.push({ msg: 'Descrição é obrigatória.' });
+      if (!catId) errors.push({ msg: 'Categoria é obrigatória.' });
+      if (valorInt < 0) errors.push({ msg: 'Preço inválido.' });
+      if (qtdNumber < 0) errors.push({ msg: 'Estoque inválido.' });
+
+      if (errors.length) {
+        const categorias = await this.prisma.categoria.findMany({ orderBy: { nome: 'asc' } });
+        return res.status(400).render('superadmin/produtos/criar', {
+          titulo: 'Criar produto',
+          categorias,
+          usuario: sessUserId ? await this.prisma.usuario.findUnique({ where: { id: sessUserId } }) : null,
+          old: { nome, descricao, preco: valorInt, estoque: qtdNumber, categoriaId: catId, ativo: ativoEfetivo },
+          errors,
+          success: null,
+          error: ['Há erros no formulário.'],
+          csrfToken: req.csrfToken ? req.csrfToken() : null,
+          produto: null,
+        });
+      }
 
       await this.prisma.produto.create({
         data: {
           nome,
           descricao,
-          imagem,
-          valor: valor ? Number.parseInt(valor, 10) : 0,
-          quantidade: quantidade ? Number.parseInt(quantidade, 10) : 0,
-          categoria_id: categoria_id ? Number.parseInt(categoria_id, 10) : null,
-          usuario_id: usuario_id || null,
+          imagem: imagemPrincipal,
+          valor: valorInt,
+          quantidade: qtdNumber,
+          ativo: ativoEfetivo,        // <- agora usando o cálculo
+          categoria_id: catId,
+          usuario_id: usuarioId,
         },
       });
 
-      req.flash?.('success', 'Produto criado com sucesso!');
+      if (req.flash) req.flash('success', 'Produto criado com sucesso!');
       return res.redirect('/superadmin/produtos');
     } catch (e) {
       console.error('[criarProdutoAdminPost]', e);
-      req.flash?.('error', 'Erro ao criar produto.');
+      if (req.flash) req.flash('error', 'Erro ao criar produto.');
       return res.redirect('/superadmin/produtos/criar');
     }
   }
 
-  // GET /superadmin/produtos/:idProduto
   async verProuto(req, res) {
     try {
       const idProduto = Number(req.params.idProduto);
@@ -161,7 +253,6 @@ class SuperAdminController {
     }
   }
 
-  // GET /superadmin/produtos/:idProduto/edit
   async produtoEditId(req, res) {
     try {
       const idProduto = Number(req.params.idProduto);
@@ -185,27 +276,47 @@ class SuperAdminController {
     }
   }
 
-  // POST /superadmin/produtos/:idProduto/edit
   async editProdutoId(req, res) {
     try {
       const idProduto = Number(req.params.idProduto);
-      const { categoria_id, usuario_id, nome, descricao, valor, quantidade } = req.body;
-      const file = req.file;
+      const {
+        categoria_id, categoriaId, usuario_id,
+        nome, descricao, valor, preco, quantidade, estoque, ativo
+      } = req.body;
+
+      const files = getUploadFiles(req, ['imagens', 'imagem']).slice(0, 5);
+
+      const valorNumber = toMoneyNumber(preco ?? valor);
+      const valorInt    = Math.round(valorNumber);     // Prisma: Int
+      const qtdNumber   = toInt(estoque ?? quantidade);
+      const catId       = (categoriaId ?? categoria_id) ? toInt(categoriaId ?? categoria_id) : null;
+      const sessUserId  = req.session?.usuarioLogado?.id || null;
+      const usuarioId   = usuario_id || sessUserId;
+
+      // calcula ativo efetivo para o UPDATE
+      const ativoEfetivo = computeAtivo(ativo, qtdNumber);
+
+      const data = {
+        nome,
+        descricao,
+        valor: valorInt,
+        quantidade: qtdNumber,
+        ativo: ativoEfetivo,       // <- agora usando o cálculo
+        categoria_id: catId,
+        usuario_id: usuarioId,
+      };
+
+      if (files[0]?.filename) data.imagem = `/uploads/${files[0].filename}`;
+
+      // remove undefined (por segurança)
+      Object.keys(data).forEach(k => data[k] === undefined && delete data[k]);
 
       await this.prisma.produto.update({
         where: { id: idProduto },
-        data: {
-          categoria_id: categoria_id ? Number(categoria_id) : null,
-          usuario_id: usuario_id || null,
-          nome,
-          descricao,
-          valor: valor ? Number(valor) : 0,
-          quantidade: quantidade ? Number(quantidade) : 0,
-          ...(file?.filename ? { imagem: `/uploads/${file.filename}` } : {}),
-        },
+        data,
       });
 
-      req.flash?.('success', 'Produto atualizado com sucesso!');
+      if (req.flash) req.flash('success', 'Produto atualizado com sucesso!');
       return res.redirect('/superadmin/produtos');
     } catch (error) {
       console.error('[superadmin.editProdutoId]', error);
@@ -213,7 +324,6 @@ class SuperAdminController {
     }
   }
 
-  // POST /superadmin/produtos/:idProduto/remover
   async removerProdutoAdmin(req, res) {
     try {
       const idProduto = Number(req.params.idProduto);
@@ -228,11 +338,10 @@ class SuperAdminController {
   // ============================
   // FAVORITOS
   // ============================
-  // GET /superadmin/promo
   async favorito(req, res) {
     try {
       const favorito = await this.prisma.favoritoProduto.findMany({
-        include: { addfavo: true }, // relação "ProdutoFavorito"
+        include: { addfavo: true },
       });
       return res.render('produtos/favo-promo', { favorito });
     } catch (error) {
@@ -241,7 +350,6 @@ class SuperAdminController {
     }
   }
 
-  // GET /superadmin/favoritar/:idProduto
   async favoritar(req, res) {
     try {
       const idProduto = Number(req.params.idProduto);
@@ -256,12 +364,10 @@ class SuperAdminController {
   // ============================
   // USUÁRIOS (cadastro admin)
   // ============================
-  // GET /superadmin/enviocadastro
   criarUsuarioGet(req, res) {
     return res.render('cadastro');
   }
 
-  // POST /superadmin/enviocadastro
   async criando(req, res) {
     try {
       const { email, senha, nome } = req.body;
@@ -285,7 +391,6 @@ class SuperAdminController {
   // ============================
   // CATEGORIAS
   // ============================
-  // GET /superadmin/categorias
   async categoriaAdmin(req, res) {
     try {
       const categorias = await this.prisma.categoria.findMany({ orderBy: { id: 'desc' } });
@@ -296,12 +401,10 @@ class SuperAdminController {
     }
   }
 
-  // GET /superadmin/categorias/criar
   categoriaCriar(req, res) {
     return res.render('categorias/form-categorias');
   }
 
-  // POST /superadmin/categorias/criar
   async categoriaCriarPost(req, res) {
     try {
       const file = req.file;
@@ -321,14 +424,13 @@ class SuperAdminController {
     }
   }
 
-  // GET /superadmin/categorias/:idCategoria
   async categoriaId(req, res) {
     try {
       const idCategoria = Number(req.params.idCategoria);
 
       const categorias = await this.prisma.categoria.findUnique({
         where: { id: idCategoria },
-        include: { produtos: true }, // relação "ProdutosDaCategoria"
+        include: { produtos: true },
       });
 
       return res.render('categorias/ver-categoria', { categorias });
@@ -338,7 +440,6 @@ class SuperAdminController {
     }
   }
 
-  // GET /superadmin/categorias/:idCategoria/edit
   async categoriaEditId(req, res) {
     try {
       const idCategoria = Number(req.params.idCategoria);
@@ -350,7 +451,6 @@ class SuperAdminController {
     }
   }
 
-  // POST /superadmin/categorias/:idCategoria/edit
   async categoriaEditPost(req, res) {
     try {
       const idCategoria = Number(req.params.idCategoria);
@@ -372,7 +472,6 @@ class SuperAdminController {
     }
   }
 
-  // POST /superadmin/categorias/:idCategoria/remove
   async categoriaRemoveId(req, res) {
     try {
       const idCategoria = Number(req.params.idCategoria);
@@ -387,7 +486,6 @@ class SuperAdminController {
   // ============================
   // TESTE
   // ============================
-  // GET /superadmin/json
   async jsonPedido(req, res) {
     try {
       const { data } = await this.axios.get(

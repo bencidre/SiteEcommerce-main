@@ -2,11 +2,16 @@
 const express = require('express');
 const router = express.Router();
 const path = require('path');
+const fs = require('fs');
 const multer = require('multer');
+
+// 📂 garante pasta de upload
+const uploadDir = path.join(__dirname, '../public/uploads');
+fs.mkdirSync(uploadDir, { recursive: true });
 
 // ⚙️ Multer com diskStorage: mantém extensão e salva em /public/uploads
 const storage = multer.diskStorage({
-  destination: path.join(__dirname, '../public/uploads'),
+  destination: uploadDir,
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname) || '';
     const base = path.basename(file.originalname, ext).replace(/[^\w.-]/g, '_');
@@ -51,8 +56,17 @@ router.post('/enviocadastro', onlyAdmin, admin.criando.bind(admin));
 // Produtos
 router.get('/produtos', onlyAdmin, admin.produtosAdmin.bind(admin));
 router.get('/produtos/criar', onlyAdmin, admin.criarProdutosAdmin.bind(admin));
-router.post('/produtos/criar', onlyAdmin, upload.single('imagem'), admin.criarProdutoAdminPost.bind(admin));
+
+// ⬇️ AQUI: múltiplas imagens no campo "imagens"
+router.post(
+  '/produtos/criar',
+  onlyAdmin,
+  upload.any(),
+  admin.criarProdutoAdminPost.bind(admin)
+);
+
 router.get('/produtos/:idProduto/edit', onlyAdmin, admin.produtoEditId.bind(admin));
+// mantém single "imagem" na edição (se seu form de edição usar "imagens", troque para array tb)
 router.post('/produtos/:idProduto/edit', onlyAdmin, upload.single('imagem'), admin.editProdutoId.bind(admin));
 router.get('/produtos/:idProduto/remover', onlyAdmin, admin.removerProdutoAdmin.bind(admin));
 router.get('/produtos/:idProduto', onlyAdmin, admin.verProuto.bind(admin)); // mantém o nome que está no controller

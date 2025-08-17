@@ -1,95 +1,72 @@
 "use client";
 
-import { useState, FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
 
 export default function LoginPage() {
   const router = useRouter();
+  const params = useSearchParams();
+  const next = params.get("next") || "/";
+
+  const { login } = useAuth(); // <- usa o provider
   const [email, setEmail] = useState("");
-  const [senha, setSenha] = useState("");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
 
-  async function onSubmit(e: FormEvent) {
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setErro(null);
+    setErr(null);
     setLoading(true);
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, senha }),
-      });
 
-      if (!res.ok) {
-        const msg = await res.text().catch(() => "");
-        throw new Error(msg || "Falha no login");
-      }
+    const ok = await login(email, password); // <- atualiza o contexto imediatamente
+    setLoading(false);
 
-      // Sucesso: volta pra home (ou /admin)
-      router.replace("/");
-    } catch (err: any) {
-      setErro(err?.message || "Erro ao autenticar");
-    } finally {
-      setLoading(false);
+    if (!ok) {
+      setErr("E-mail ou senha inválidos.");
+      return;
     }
+
+    // navega e atualiza RSCs (garante header atualizado)
+    router.push(next);
+    router.refresh();
   }
 
   return (
-    <main className="mx-auto flex min-h-[70vh] max-w-md flex-col justify-center px-4">
-      <h1 className="text-center text-2xl font-semibold tracking-tight">Entrar</h1>
-      <p className="mt-2 text-center text-sm text-gray-600">
-        Acesse sua conta para continuar.
-      </p>
-
-      <form onSubmit={onSubmit} className="mt-8 space-y-4">
+    <main className="max-w-md mx-auto p-6">
+      <h1 className="text-2xl mb-6">Entrar</h1>
+      <form onSubmit={onSubmit} className="space-y-4">
         <div>
-          <label className="mb-1 block text-sm font-medium text-gray-800">E-mail</label>
+          <label className="block text-sm mb-1">E-mail</label>
           <input
             type="email"
-            required
+            className="w-full border rounded px-3 py-2"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none ring-0 transition focus:border-gray-900"
-            placeholder="voce@exemplo.com"
+            autoComplete="email"
+            required
           />
         </div>
-
         <div>
-          <label className="mb-1 block text-sm font-medium text-gray-800">Senha</label>
+          <label className="block text-sm mb-1">Senha</label>
           <input
             type="password"
+            className="w-full border rounded px-3 py-2"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
             required
-            value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            className="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm outline-none ring-0 transition focus:border-gray-900"
-            placeholder="••••••••"
           />
         </div>
-
-        {erro && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {erro}
-          </div>
-        )}
-
+        {err && <p className="text-sm text-red-600">{err}</p>}
         <button
           type="submit"
+          className="w-full bg-black text-white py-2 rounded disabled:opacity-60"
           disabled={loading}
-          className="inline-flex w-full items-center justify-center rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-800 disabled:opacity-60"
         >
           {loading ? "Entrando..." : "Entrar"}
         </button>
-
-        <div className="flex items-center justify-between text-xs text-gray-500">
-          <Link href="/conta/cadastrar" className="hover:text-gray-800">
-            Criar conta
-          </Link>
-          <Link href="/pass/forget" className="hover:text-gray-800">
-            Esqueci minha senha
-          </Link>
-        </div>
       </form>
     </main>
   );

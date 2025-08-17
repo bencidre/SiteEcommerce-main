@@ -1,28 +1,43 @@
 // src/components/Header.tsx
-"use client";
+'use client';
 
-import Link from "next/link";
-import MiniCart from "./MiniCart";
+import Link from 'next/link';
+import { useCart } from '@/context/cart';
+import { useAuth } from '@/lib/auth-context'; // <-- mesmo alias "@/lib/auth-context"
 
 export default function Header() {
-  return (
-    <header className="sticky top-0 z-20 bg-white/80 backdrop-blur border-b">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-2">
-          <img src="/logo.png" alt="Logo" className="h-7 w-auto" />
-          <span className="hidden text-sm font-semibold sm:inline">Minha Loja</span>
-        </Link>
+  const { items } = useCart();
+  const { user, loading, logout } = useAuth();
 
-        <nav className="flex items-center gap-4">
-          <Link href="/produtos" className="text-sm text-gray-700 hover:text-gray-900">
-            Produtos
-          </Link>
-          <Link href="/login" className="text-sm text-gray-700 hover:text-gray-900">
-            Login
-          </Link>
-          <MiniCart />
-        </nav>
-      </div>
+  const count = items.reduce((acc, it) => acc + (it.qty ?? 1), 0);
+
+  return (
+    <header className="flex items-center justify-between p-4 border-b">
+      <Link href="/" className="text-lg font-semibold">Minha Loja</Link>
+
+      <nav className="flex gap-4 items-center">
+        <Link href="/produtos">Produtos</Link>
+
+        {loading ? (
+          <span className="text-sm text-gray-500">carregando...</span>
+        ) : user ? (
+          <div className="flex items-center gap-3">
+            <span className="text-sm">Olá, <strong>{user.name || user.email}</strong></span>
+            <button onClick={logout} className="text-sm px-3 py-1 rounded border hover:bg-gray-50">Sair</button>
+          </div>
+        ) : (
+          <Link href="/login" className="px-3 py-1 rounded bg-black text-white text-sm">Entrar</Link>
+        )}
+
+        <Link href="/carrinho" className="relative inline-block">
+          <span role="img" aria-label="Carrinho">🛒</span>
+          {count > 0 && (
+            <span className="absolute -top-2 -right-2 text-xs rounded-full px-2 py-0.5 bg-red-600 text-white">
+              {count}
+            </span>
+          )}
+        </Link>
+      </nav>
     </header>
   );
 }
