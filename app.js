@@ -1,5 +1,6 @@
 // app.js
 require('dotenv').config();
+const apiRouter = require('./routes/api'); // 👈 puxe o router, não o controller
 const createError = require('http-errors');
 const express = require('express');
 const path = require('path');
@@ -58,6 +59,7 @@ app.use((req, res, next) => {
 app.use('/', require('./routes/usuario'));
 app.use('/superadmin', require('./routes/superadmin'));
 app.use('/pedidos', require('./routes/pedidos'));
+app.use('/api', apiRouter); // 👈 passa o router aqui
 app.use('/api', require('./routes/api'));
 app.use('/pass', require('./routes/pass'));
 
