@@ -1,14 +1,26 @@
-// routes/api.js
 const express = require('express');
 const router = express.Router();
 
 const api = require('../controller/apiController');
 
-router.get('/produtos', api.index);   // GET /api/produtos
-router.get('/promo', api.promo);      // GET /api/promo
-router.get('/carrinho', api.carrinho);
-router.get('/login', api.login);
-router.get('/cep', api.cep);
+// Produtos
+router.get('/produtos', api.index);       // GET /api/produtos
+router.get('/produtos/:id', api.show);   // GET /api/produtos/:id
 
-// 🔴 IMPORTANTE: exporte o router diretamente!
+// Promo
+router.get('/promo', api.promo);         // GET /api/promo
+
+// Carrinho
+router.get('/carrinho', api.carrinho);   // GET /api/carrinho
+
+// Usuários
+router.get('/login', api.login);         // GET /api/login
+
+// CEP
+router.get('/cep', api.cep);             // GET /api/cep
+
+// ✅ Categorias
+router.get('/categorias', api.listCategorias);      // GET /api/categorias
+router.get('/categorias/:id', api.getCategoria);    // GET /api/categorias/:id
+
 module.exports = router;

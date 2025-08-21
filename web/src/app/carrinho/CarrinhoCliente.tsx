@@ -26,10 +26,10 @@ export default function CarrinhoClient() {
 
   return (
     <div className="grid gap-8 lg:grid-cols-[2fr_1fr]">
-      {/* Lista */}
+      {/* Lista de itens */}
       <div className="rounded-lg bg-white p-4 shadow-sm">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Itens</h2>
+          <h2 className="text-lg font-semibold">Itens ({items.length})</h2>
           <button className="text-sm text-red-600 hover:underline" onClick={() => clear()}>
             Limpar carrinho
           </button>
@@ -97,12 +97,12 @@ export default function CarrinhoClient() {
           </span>
         </div>
 
-        <a
+        <Link
           href="/checkout"
           className="mt-5 block w-full rounded-md bg-emerald-600 px-4 py-2 text-center text-white transition hover:bg-emerald-700"
         >
           Finalizar compra
-        </a>
+        </Link>
       </aside>
     </div>
   );

@@ -7,7 +7,6 @@ import { listCategorias, listProdutos } from "../lib/api";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  // tolerante ao formato { categorias: [...] } / { produtos: [...] } ou array direto
   const catRes = await listCategorias().catch(() => ([] as any));
   const categorias = (catRes as any).categorias ?? catRes ?? [];
 
@@ -17,26 +16,33 @@ export default async function Home() {
   const slides = ["/banners/hero-1.png", "/banners/hero-2.png", "/banners/hero-3.png"];
 
   return (
-    <main>
-      {/* HERO (apenas imagens, sem efeito) */}
-      <HeroSimple slides={slides} />
+    <main className="py-8">
+
+      {/* HERO centralizada e com largura menor */}
+      <div className="w-full flex justify-center mb-8">
+        <div className="w-full max-w-6xl">
+          <HeroSimple slides={slides} className="rounded-3xl" />
+        </div>
+      </div>
 
       {/* Categorias */}
-      <section className="container mx-auto px-4">
+      <section className="container mx-auto px-4 mb-8">
         <CategoryBar categorias={categorias} />
       </section>
 
-      {/* Novidades + Grid centralizado */}
-      <section className="container mx-auto px-4 py-8">
-        <h2 className="text-center text-2xl font-semibold tracking-tight">Novidades</h2>
-        <p className="mt-2 text-center text-gray-500">Produtos recém-chegados</p>
+      {/* Novidades centralizadas */}
+      <section className="container mx-auto px-4 py-8 text-center">
+        <h2 className="text-2xl font-semibold tracking-tight">Novidades</h2>
+        <p className="mt-2 text-gray-500">Produtos recém-chegados</p>
 
-        <div className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 justify-items-center">
+        <div className="mt-6 flex flex-wrap justify-center gap-5">
           {produtos.map((p: any) => (
-            <ProductCardSmall key={p.id} p={p} />
+            <div key={p.id} className="w-[200px] sm:w-[220px] md:w-[240px]">
+              <ProductCardSmall p={p} />
+            </div>
           ))}
           {produtos.length === 0 && (
-            <div className="col-span-full text-center text-sm text-gray-500">
+            <div className="text-center text-sm text-gray-500 col-span-full">
               Nenhum produto encontrado.
             </div>
           )}

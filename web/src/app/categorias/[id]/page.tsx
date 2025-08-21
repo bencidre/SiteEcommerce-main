@@ -1,21 +1,20 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @next/next/no-html-link-for-pages */
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { notFound } from "next/navigation";
-import { getCategoria } from "@/lib/api";
 import ProductCardSmall from "@/components/ProductCardSmall";
 
 export const dynamic = "force-dynamic";
 
-export default async function CategoriaDetalhe({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  // Next 15: params é Promise
-  const { id } = await params;
+async function fetchCategoria(id: string) {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/categorias/${id}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
 
-  const raw = await getCategoria(id).catch(() => null);
-  const categoria = raw?.categoria ?? raw;
+export default async function CategoriaDetalhe({ params }: { params: { id: string } }) {
+  const categoria = await fetchCategoria(params.id);
   if (!categoria) return notFound();
 
   const produtos: any[] = Array.isArray(categoria.produtos) ? categoria.produtos : [];

@@ -1,11 +1,19 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from "next/link";
-import { listCategorias } from "@/lib/api";
 import { fixUrl } from "@/lib/fixUrl";
 
 export const dynamic = "force-dynamic";
 
+async function fetchCategorias() {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/categorias`, {
+    cache: "no-store", // força atualização
+  });
+  if (!res.ok) throw new Error("Erro ao buscar categorias");
+  return res.json();
+}
+
 export default async function CategoriasPage() {
-  const categorias = await listCategorias();
+  const categorias = await fetchCategorias();
 
   return (
     <main className="container mx-auto px-4 py-8">
@@ -15,7 +23,7 @@ export default async function CategoriasPage() {
         <p className="mt-6 text-gray-500">Nenhuma categoria encontrada.</p>
       ) : (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-          {categorias.map((c) => (
+          {categorias.map((c: any) => (
             <Link
               key={c.id}
               href={`/categorias/${c.id}`}

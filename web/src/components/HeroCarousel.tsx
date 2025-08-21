@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "react";
 type Props = {
   slides: string[];            // paths a partir de /public (ex: "/banners/hero-1.jpg")
   intervalMs?: number;         // padrão 4500ms
-  className?: string;          // altura/tamanho externo opcional
+  className?: string;          // classes adicionais
+  height?: string | number;    // altura da hero (px ou string)
 };
 
-export default function HeroCarousel({ slides, intervalMs = 4500, className = "" }: Props) {
+export default function HeroCarousel({ slides, intervalMs = 4500, className = "", height = 360 }: Props) {
   const [index, setIndex] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [paused, setPaused] = useState(false);
@@ -33,9 +34,8 @@ export default function HeroCarousel({ slides, intervalMs = 4500, className = ""
       className={`relative w-full overflow-hidden rounded-2xl bg-gray-200 ${className}`}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      style={{ height: "360px" }} // altura do banner (ajuste aqui)
+      style={{ height }}
     >
-      {/* Slides com fade (sem “branco” entre um e outro) */}
       {slides.map((src, i) => {
         const active = i === index;
         return (
@@ -55,7 +55,6 @@ export default function HeroCarousel({ slides, intervalMs = 4500, className = ""
         );
       })}
 
-      {/* Controles */}
       {slides.length > 1 && (
         <>
           <button
@@ -73,16 +72,13 @@ export default function HeroCarousel({ slides, intervalMs = 4500, className = ""
             ›
           </button>
 
-          {/* Dots */}
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex gap-2">
             {slides.map((_, i) => (
               <button
                 key={i}
                 onClick={() => setIndex(i)}
                 aria-label={`Ir para slide ${i + 1}`}
-                className={`h-2.5 w-2.5 rounded-full transition ${
-                  i === index ? "bg-white" : "bg-white/50 hover:bg-white/80"
-                }`}
+                className={`h-2.5 w-2.5 rounded-full transition ${i === index ? "bg-white" : "bg-white/50 hover:bg-white/80"}`}
               />
             ))}
           </div>
