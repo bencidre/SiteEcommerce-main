@@ -9,12 +9,12 @@ export default function AdminHome() {
   const [editId, setEditId] = useState("");
   const [search, setSearch] = useState("");
 
-  // ✅ agora vai para a página do Next
+  // ➜ página Next de criação
   function goCreate() {
     router.push("/superadmin/produtos/criar");
   }
 
-  // ✅ idem: edição dentro do Next
+  // ➜ edição dentro do Next
   function goEdit(e?: React.FormEvent) {
     e?.preventDefault();
     const id = editId.trim();
@@ -22,16 +22,12 @@ export default function AdminHome() {
     router.push(`/superadmin/produtos/${encodeURIComponent(id)}/edit`);
   }
 
-  // 🔁 por enquanto, consulta continua no backend Express (se preferir, eu crio a lista no Next)
-  const ADMIN_ORIGIN = process.env.NEXT_PUBLIC_ADMIN_ORIGIN || "http://localhost:3000";
+  // ➜ consulta agora vai para a lista do Next
   function goConsult(e?: React.FormEvent) {
     e?.preventDefault();
-    const url = new URL(`${ADMIN_ORIGIN}/superadmin/produtos`);
-    if (search.trim()) {
-      url.searchParams.set("q", search.trim());
-      url.searchParams.set("busca", search.trim());
-    }
-    window.location.href = url.toString();
+    const q = search.trim();
+    const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+    router.push(`/superadmin/produtos${qs}`);
   }
 
   return (
@@ -44,7 +40,9 @@ export default function AdminHome() {
         {/* Criar produto */}
         <div className="rounded-2xl border bg-white p-5 shadow-sm">
           <h2 className="text-lg font-medium">Criar produto</h2>
-          <p className="mt-1 text-sm text-gray-600">Cadastre um novo produto no catálogo.</p>
+          <p className="mt-1 text-sm text-gray-600">
+            Cadastre um novo produto no catálogo.
+          </p>
           <button
             onClick={goCreate}
             className="mt-4 rounded-xl bg-gray-900 px-4 py-2.5 text-white hover:bg-black"
@@ -56,7 +54,9 @@ export default function AdminHome() {
         {/* Editar produto */}
         <div className="rounded-2xl border bg-white p-5 shadow-sm">
           <h2 className="text-lg font-medium">Editar produto</h2>
-          <p className="mt-1 text-sm text-gray-600">Informe o ID do produto para editar.</p>
+          <p className="mt-1 text-sm text-gray-600">
+            Informe o ID do produto para editar.
+          </p>
           <form onSubmit={goEdit} className="mt-4 flex items-center gap-2">
             <input
               type="text"
@@ -78,7 +78,7 @@ export default function AdminHome() {
           </form>
         </div>
 
-        {/* Consultar produto (ainda no backend) */}
+        {/* Consultar produto (vai para a lista do Next) */}
         <div className="rounded-2xl border bg-white p-5 shadow-sm">
           <h2 className="text-lg font-medium">Consultar produto</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -99,7 +99,45 @@ export default function AdminHome() {
             >
               Consultar
             </button>
+            <button
+              type="button"
+              onClick={() => router.push("/superadmin/produtos")}
+              className="rounded-xl border px-4 py-2.5 hover:bg-gray-50"
+              title="Abrir lista completa"
+            >
+              Abrir lista
+            </button>
           </form>
+        </div>
+      </section>
+
+      {/* Categorias */}
+      <section className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="rounded-2xl border bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-medium">Criar categoria</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Cadastre uma nova categoria com nome, descrição e imagem.
+          </p>
+          <button
+            onClick={() => router.push("/superadmin/categorias/criar")}
+            className="mt-4 rounded-xl bg-gray-900 px-4 py-2.5 text-white hover:bg-black"
+          >
+            Ir para criação
+          </button>
+        </div>
+
+        {/* (Opcional) Quando tivermos a página, ligar este card */}
+        <div className="rounded-2xl border bg-white p-5 shadow-sm opacity-90">
+          <h2 className="text-lg font-medium">Listar categorias</h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Visualize e gerencie categorias (podemos implementar depois).
+          </p>
+          <button
+            onClick={() => router.push("/superadmin/categorias")}
+            className="mt-4 rounded-xl border px-4 py-2.5 hover:bg-gray-50"
+          >
+            Abrir lista
+          </button>
         </div>
       </section>
     </main>

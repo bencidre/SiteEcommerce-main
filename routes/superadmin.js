@@ -40,13 +40,12 @@ const SuperAdminController = require('../controller/administrador');
 // instancia com deps
 const admin = new SuperAdminController({ prisma, axios });
 
-// ✅ middleware: usa o requireAdmin modular (e INVOCADO)
+// ✅ middleware
 const requireAdmin = require('../middlewares/auth/requireAdmin');
 const onlyAdmin = requireAdmin({ allowEmails: [process.env.ADMIN_EMAIL] });
 
 /** ------------------------------------------------------------------
- * Helper: escolhe a imagem "principal" do produto e normaliza o caminho
- * Retorna URL absoluta, /uploads/... ou fallback /uploads/<arquivo>
+ * Helper imagem principal
  * ------------------------------------------------------------------ */
 function pickPrimaryImage(p) {
   const list = [];
@@ -70,7 +69,7 @@ function pickPrimaryImage(p) {
   return null;
 }
 
-/* ----------------------------- NOVOS HELPERS ----------------------------- */
+/* ----------------------------- helpers numéricos/flags ----------------------------- */
 function toNumberOrNull(v) {
   if (v === null || v === undefined) return null;
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
@@ -78,7 +77,6 @@ function toNumberOrNull(v) {
     const n = Number(v.replace(',', '.'));
     return Number.isFinite(n) ? n : null;
   }
-  // Prisma.Decimal ou similares
   if (typeof v === 'object') {
     if (typeof v.toNumber === 'function') {
       try { return v.toNumber(); } catch {}
@@ -92,7 +90,6 @@ function toNumberOrNull(v) {
 }
 
 function getPreco(p) {
-  // adicione aqui aliases que seu schema possa usar
   return toNumberOrNull(
     p.preco ?? p.price ?? p.valor ?? p.precoProduto ?? p.preco_unitario ?? p.precoUnitario
   );
@@ -130,7 +127,7 @@ router.post('/produtos/criar', onlyAdmin, upload.any(), admin.criarProdutoAdminP
 router.get('/produtos/:idProduto/edit', onlyAdmin, admin.produtoEditId.bind(admin));
 router.post('/produtos/:idProduto/edit', onlyAdmin, upload.single('imagem'), admin.editProdutoId.bind(admin));
 router.get('/produtos/:idProduto/remover', onlyAdmin, admin.removerProdutoAdmin.bind(admin));
-router.get('/produtos/:idProduto', onlyAdmin, admin.verProuto.bind(admin)); // mantém o nome que está no controller
+router.get('/produtos/:idProduto', onlyAdmin, admin.verProuto.bind(admin));
 
 // Categorias (views)
 router.get('/categorias', onlyAdmin, admin.categoriaAdmin.bind(admin));
@@ -144,13 +141,13 @@ router.get('/categorias/:idCategoria', onlyAdmin, admin.categoriaId.bind(admin))
 // Outros
 router.get('/promo', onlyAdmin, admin.favorito.bind(admin));
 router.get('/favoritar/:idProduto', onlyAdmin, admin.favoritar.bind(admin));
-router.get('/json', admin.jsonPedido.bind(admin)); // pública (ajuste se quiser proteger)
+router.get('/json', admin.jsonPedido.bind(admin)); // pública
 
 /* ------------------------------------------------------------------ */
 /* 🧩 API JSON – Produtos (para o painel Next em /internal/superadmin) */
 /* ------------------------------------------------------------------ */
 
-// Lista produtos (JSON) — suporta ?q= ou ?busca= e ?take=
+// Lista produtos
 router.get('/api/produtos', onlyAdmin, async (req, res) => {
   try {
     const q = ((req.query.q || req.query.busca || '') + '').trim();
@@ -161,7 +158,7 @@ router.get('/api/produtos', onlyAdmin, async (req, res) => {
           OR: [
             { nome: { contains: q, mode: 'insensitive' } },
             { descricao: { contains: q, mode: 'insensitive' } },
-            // { sku: { contains: q, mode: 'insensitive' } }, // habilite se tiver SKU
+            // { sku: { contains: q, mode: 'insensitive' } },
           ],
         }
       : {};
@@ -177,8 +174,8 @@ router.get('/api/produtos', onlyAdmin, async (req, res) => {
       produtos: itens.map((p) => ({
         id: p.id,
         nome: p.nome,
-        preco: getPreco(p),            // ✅ normalizado
-        estoque: getEstoque(p),        // ✅ normalizado
+        preco: getPreco(p),
+        estoque: getEstoque(p),
         ativo: getAtivo(p),
         categoria: p.categoria ? { id: p.categoria.id, nome: p.categoria.nome } : null,
         primaryImage: pickPrimaryImage(p),
@@ -190,7 +187,7 @@ router.get('/api/produtos', onlyAdmin, async (req, res) => {
   }
 });
 
-// Produto por ID (JSON)
+// Produto por ID
 router.get('/api/produtos/:id', onlyAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -208,20 +205,76 @@ router.get('/api/produtos/:id', onlyAdmin, async (req, res) => {
         id: p.id,
         nome: p.nome,
         descricao: p.descricao,
-        preco: getPreco(p),            // ✅ normalizado
-        estoque: getEstoque(p),        // ✅ normalizado
+        preco: getPreco(p),
+        estoque: getEstoque(p),
         ativo: getAtivo(p),
         categoriaId: p.categoriaId ?? (p.categoria ? p.categoria.id : null),
         categoria: p.categoria ? { id: p.categoria.id, nome: p.categoria.nome } : null,
         imagem: p.imagem ?? null,
         imagens: p.imagens ?? null,
-        primaryImage: pickPrimaryImage(p), // ✅ único
+        primaryImage: pickPrimaryImage(p),
         sku: p.sku ?? null,
       },
     });
   } catch (err) {
     console.error('GET /superadmin/api/produtos/:id ->', err);
     res.status(500).json({ error: 'Falha ao buscar produto' });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* 🧩 API JSON – Categorias (para /internal/superadmin)               */
+/* ------------------------------------------------------------------ */
+
+// normalizador simples de categoria
+function normCategoria(c) {
+  const id =
+    c?.id ?? c?._id ?? c?.categoriaId ?? c?.idCategoria ?? c?.uuid ?? c?.codigo;
+  const nome =
+    c?.nome ?? c?.name ?? c?.titulo ?? c?.title ?? c?.label ?? c?.descricao ?? 'Categoria';
+  return { id, nome };
+}
+
+// Lista categorias (suporta ?q= e ?take=)
+router.get('/api/categorias', onlyAdmin, async (req, res) => {
+  try {
+    const q = ((req.query.q || req.query.busca || '') + '').trim();
+    const take = Math.min(Math.max(parseInt(req.query.take, 10) || 200, 1), 1000);
+
+    const where = q ? { nome: { contains: q, mode: 'insensitive' } } : {};
+
+    const itens = await prisma.categoria.findMany({
+      where,
+      orderBy: { id: 'desc' },
+      take,
+    });
+
+    res.json({
+      categorias: itens.map((c) => {
+        const n = normCategoria(c);
+        return { id: n.id, nome: n.nome };
+      }),
+    });
+  } catch (err) {
+    console.error('GET /superadmin/api/categorias ->', err);
+    res.status(500).json({ error: 'Falha ao listar categorias' });
+  }
+});
+
+// Categoria por ID
+router.get('/api/categorias/:id', onlyAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido' });
+
+    const c = await prisma.categoria.findUnique({ where: { id } });
+    if (!c) return res.status(404).json({ error: 'Categoria não encontrada' });
+
+    const n = normCategoria(c);
+    res.json({ categoria: { id: n.id, nome: n.nome } });
+  } catch (err) {
+    console.error('GET /superadmin/api/categorias/:id ->', err);
+    res.status(500).json({ error: 'Falha ao buscar categoria' });
   }
 });
 
