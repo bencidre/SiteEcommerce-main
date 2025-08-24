@@ -1,31 +1,31 @@
 // src/app/superadmin/admin/page.tsx
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-const ADMIN_ORIGIN =
-  process.env.NEXT_PUBLIC_ADMIN_ORIGIN || "http://localhost:3000";
-
 export default function AdminHome() {
+  const router = useRouter();
   const [editId, setEditId] = useState("");
   const [search, setSearch] = useState("");
 
+  // ✅ agora vai para a página do Next
   function goCreate() {
-    window.location.href = `${ADMIN_ORIGIN}/superadmin/produtos/criar`;
+    router.push("/superadmin/produtos/criar");
   }
 
+  // ✅ idem: edição dentro do Next
   function goEdit(e?: React.FormEvent) {
     e?.preventDefault();
     const id = editId.trim();
     if (!id) return;
-    window.location.href = `${ADMIN_ORIGIN}/superadmin/produtos/${encodeURIComponent(
-      id
-    )}/edit`;
+    router.push(`/superadmin/produtos/${encodeURIComponent(id)}/edit`);
   }
 
+  // 🔁 por enquanto, consulta continua no backend Express (se preferir, eu crio a lista no Next)
+  const ADMIN_ORIGIN = process.env.NEXT_PUBLIC_ADMIN_ORIGIN || "http://localhost:3000";
   function goConsult(e?: React.FormEvent) {
     e?.preventDefault();
-    // Envia ambos os parâmetros comuns (q/busca) para cobrir variações no backend
     const url = new URL(`${ADMIN_ORIGIN}/superadmin/produtos`);
     if (search.trim()) {
       url.searchParams.set("q", search.trim());
@@ -44,9 +44,7 @@ export default function AdminHome() {
         {/* Criar produto */}
         <div className="rounded-2xl border bg-white p-5 shadow-sm">
           <h2 className="text-lg font-medium">Criar produto</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Cadastre um novo produto no catálogo.
-          </p>
+          <p className="mt-1 text-sm text-gray-600">Cadastre um novo produto no catálogo.</p>
           <button
             onClick={goCreate}
             className="mt-4 rounded-xl bg-gray-900 px-4 py-2.5 text-white hover:bg-black"
@@ -58,9 +56,7 @@ export default function AdminHome() {
         {/* Editar produto */}
         <div className="rounded-2xl border bg-white p-5 shadow-sm">
           <h2 className="text-lg font-medium">Editar produto</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Informe o ID do produto para editar.
-          </p>
+          <p className="mt-1 text-sm text-gray-600">Informe o ID do produto para editar.</p>
           <form onSubmit={goEdit} className="mt-4 flex items-center gap-2">
             <input
               type="text"
@@ -82,7 +78,7 @@ export default function AdminHome() {
           </form>
         </div>
 
-        {/* Consultar produto */}
+        {/* Consultar produto (ainda no backend) */}
         <div className="rounded-2xl border bg-white p-5 shadow-sm">
           <h2 className="text-lg font-medium">Consultar produto</h2>
           <p className="mt-1 text-sm text-gray-600">
@@ -104,13 +100,6 @@ export default function AdminHome() {
               Consultar
             </button>
           </form>
-          <div className="mt-3 text-xs text-gray-500">
-            Dica: você também pode acessar diretamente{" "}
-            <code className="rounded bg-gray-100 px-1 py-0.5">
-              {ADMIN_ORIGIN}/superadmin/produtos
-            </code>
-            .
-          </div>
         </div>
       </section>
     </main>

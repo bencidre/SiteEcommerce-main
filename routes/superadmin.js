@@ -53,25 +53,16 @@ router.post('/loginempresa', admin.loginEmpresaPost.bind(admin));
 router.get('/enviocadastro', onlyAdmin, admin.criarUsuarioGet.bind(admin));
 router.post('/enviocadastro', onlyAdmin, admin.criando.bind(admin));
 
-// Produtos
+// Produtos (views)
 router.get('/produtos', onlyAdmin, admin.produtosAdmin.bind(admin));
 router.get('/produtos/criar', onlyAdmin, admin.criarProdutosAdmin.bind(admin));
-
-// ⬇️ AQUI: múltiplas imagens no campo "imagens"
-router.post(
-  '/produtos/criar',
-  onlyAdmin,
-  upload.any(),
-  admin.criarProdutoAdminPost.bind(admin)
-);
-
+router.post('/produtos/criar', onlyAdmin, upload.any(), admin.criarProdutoAdminPost.bind(admin));
 router.get('/produtos/:idProduto/edit', onlyAdmin, admin.produtoEditId.bind(admin));
-// mantém single "imagem" na edição (se seu form de edição usar "imagens", troque para array tb)
 router.post('/produtos/:idProduto/edit', onlyAdmin, upload.single('imagem'), admin.editProdutoId.bind(admin));
 router.get('/produtos/:idProduto/remover', onlyAdmin, admin.removerProdutoAdmin.bind(admin));
 router.get('/produtos/:idProduto', onlyAdmin, admin.verProuto.bind(admin)); // mantém o nome que está no controller
 
-// Categorias
+// Categorias (views)
 router.get('/categorias', onlyAdmin, admin.categoriaAdmin.bind(admin));
 router.get('/categorias/criar', onlyAdmin, admin.categoriaCriar.bind(admin));
 router.post('/categorias/criar', onlyAdmin, upload.single('imagemCategoria'), admin.categoriaCriarPost.bind(admin));
@@ -84,5 +75,81 @@ router.get('/categorias/:idCategoria', onlyAdmin, admin.categoriaId.bind(admin))
 router.get('/promo', onlyAdmin, admin.favorito.bind(admin));
 router.get('/favoritar/:idProduto', onlyAdmin, admin.favoritar.bind(admin));
 router.get('/json', admin.jsonPedido.bind(admin)); // pública (ajuste se quiser proteger)
+
+/* ------------------------------------------------------------------ */
+/* 🧩 API JSON – Produtos (para o painel Next em /internal/superadmin) */
+/* ------------------------------------------------------------------ */
+
+// Lista produtos (JSON) — suporta ?q= ou ?busca= e ?take=
+router.get('/api/produtos', onlyAdmin, async (req, res) => {
+  try {
+    const q = ((req.query.q || req.query.busca || '') + '').trim();
+    const take = Math.min(Math.max(parseInt(req.query.take, 10) || 100, 1), 1000);
+
+    const where = q
+      ? {
+          OR: [
+            { nome: { contains: q, mode: 'insensitive' } },
+            { descricao: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+
+    // ⚠️ Ajuste 'produto'/'categoria' se seus modelos Prisma tiverem outros nomes/casos
+    const itens = await prisma.produto.findMany({
+      where,
+      include: { categoria: true },
+      orderBy: { id: 'desc' },
+      take,
+    });
+
+    res.json({
+      produtos: itens.map((p) => ({
+        id: p.id,
+        nome: p.nome,
+        preco: p.preco,
+        estoque: p.estoque,
+        ativo: p.ativo ?? true,
+        categoria: p.categoria ? { id: p.categoria.id, nome: p.categoria.nome } : null,
+      })),
+    });
+  } catch (err) {
+    console.error('GET /superadmin/api/produtos ->', err);
+    res.status(500).json({ error: 'Falha ao listar produtos' });
+  }
+});
+
+// Produto por ID (JSON)
+router.get('/api/produtos/:id', onlyAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ error: 'ID inválido' });
+
+    const p = await prisma.produto.findUnique({
+      where: { id },
+      include: { categoria: true },
+    });
+
+    if (!p) return res.status(404).json({ error: 'Produto não encontrado' });
+
+    res.json({
+      produto: {
+        id: p.id,
+        nome: p.nome,
+        descricao: p.descricao,
+        preco: p.preco,
+        estoque: p.estoque,
+        ativo: p.ativo ?? true,
+        categoriaId: p.categoriaId ?? (p.categoria ? p.categoria.id : null),
+        categoria: p.categoria ? { id: p.categoria.id, nome: p.categoria.nome } : null,
+        imagens: p.imagens ?? null, // se existir no schema
+        sku: p.sku ?? null,         // se existir no schema
+      },
+    });
+  } catch (err) {
+    console.error('GET /superadmin/api/produtos/:id ->', err);
+    res.status(500).json({ error: 'Falha ao buscar produto' });
+  }
+});
 
 module.exports = router;
