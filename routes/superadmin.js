@@ -44,6 +44,76 @@ const admin = new SuperAdminController({ prisma, axios });
 const requireAdmin = require('../middlewares/auth/requireAdmin');
 const onlyAdmin = requireAdmin({ allowEmails: [process.env.ADMIN_EMAIL] });
 
+/** ------------------------------------------------------------------
+ * Helper: escolhe a imagem "principal" do produto e normaliza o caminho
+ * Retorna URL absoluta, /uploads/... ou fallback /uploads/<arquivo>
+ * ------------------------------------------------------------------ */
+function pickPrimaryImage(p) {
+  const list = [];
+  if (p.imagem) list.push(p.imagem);
+  if (Array.isArray(p.imagens)) list.push(...p.imagens);
+  if (p.imagens && typeof p.imagens === 'string') list.push(p.imagens);
+
+  for (let c of list) {
+    let v = typeof c === 'string'
+      ? c
+      : (c?.url || c?.path || c?.src || c?.imagem || c?.nomeArquivo || '');
+    if (!v) continue;
+    v = String(v).trim().replace(/\\/g, '/').replace(/^public\//i, '');
+    if (/^https?:\/\//i.test(v)) return v;
+    const m = v.match(/(?:^|\/)uploads\/(.+)$/i);
+    if (m) return `/uploads/${m[1]}`;
+    if (v.startsWith('/uploads/')) return v;
+    if (v.startsWith('uploads/')) return `/${v}`;
+    return `/uploads/${v.replace(/^\/+/, '')}`;
+  }
+  return null;
+}
+
+/* ----------------------------- NOVOS HELPERS ----------------------------- */
+function toNumberOrNull(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') {
+    const n = Number(v.replace(',', '.'));
+    return Number.isFinite(n) ? n : null;
+  }
+  // Prisma.Decimal ou similares
+  if (typeof v === 'object') {
+    if (typeof v.toNumber === 'function') {
+      try { return v.toNumber(); } catch {}
+    }
+    if (typeof v.toString === 'function') {
+      const n = Number(String(v.toString()).replace(',', '.'));
+      return Number.isFinite(n) ? n : null;
+    }
+  }
+  return null;
+}
+
+function getPreco(p) {
+  // adicione aqui aliases que seu schema possa usar
+  return toNumberOrNull(
+    p.preco ?? p.price ?? p.valor ?? p.precoProduto ?? p.preco_unitario ?? p.precoUnitario
+  );
+}
+
+function getEstoque(p) {
+  return toNumberOrNull(
+    p.estoque ?? p.stock ?? p.quantidade ?? p.qtd ?? p.qtdEstoque ?? p.estoqueAtual
+  );
+}
+
+function getAtivo(p) {
+  if (typeof p.ativo === 'boolean') return p.ativo;
+  if (p.isActive != null) return !!p.isActive;
+  if (p.enabled != null) return !!p.enabled;
+  const st = String(p.status || '').toLowerCase();
+  if (st) return st !== 'inativo' && st !== 'desativado';
+  return true; // default
+}
+/* ------------------------------------------------------------------------ */
+
 // Dashboard / Auth
 router.get('/admin', onlyAdmin, admin.administrador.bind(admin));
 router.get('/loginempresa', admin.loginEmpresa.bind(admin));
@@ -91,11 +161,11 @@ router.get('/api/produtos', onlyAdmin, async (req, res) => {
           OR: [
             { nome: { contains: q, mode: 'insensitive' } },
             { descricao: { contains: q, mode: 'insensitive' } },
+            // { sku: { contains: q, mode: 'insensitive' } }, // habilite se tiver SKU
           ],
         }
       : {};
 
-    // ⚠️ Ajuste 'produto'/'categoria' se seus modelos Prisma tiverem outros nomes/casos
     const itens = await prisma.produto.findMany({
       where,
       include: { categoria: true },
@@ -107,10 +177,11 @@ router.get('/api/produtos', onlyAdmin, async (req, res) => {
       produtos: itens.map((p) => ({
         id: p.id,
         nome: p.nome,
-        preco: p.preco,
-        estoque: p.estoque,
-        ativo: p.ativo ?? true,
+        preco: getPreco(p),            // ✅ normalizado
+        estoque: getEstoque(p),        // ✅ normalizado
+        ativo: getAtivo(p),
         categoria: p.categoria ? { id: p.categoria.id, nome: p.categoria.nome } : null,
+        primaryImage: pickPrimaryImage(p),
       })),
     });
   } catch (err) {
@@ -137,13 +208,15 @@ router.get('/api/produtos/:id', onlyAdmin, async (req, res) => {
         id: p.id,
         nome: p.nome,
         descricao: p.descricao,
-        preco: p.preco,
-        estoque: p.estoque,
-        ativo: p.ativo ?? true,
+        preco: getPreco(p),            // ✅ normalizado
+        estoque: getEstoque(p),        // ✅ normalizado
+        ativo: getAtivo(p),
         categoriaId: p.categoriaId ?? (p.categoria ? p.categoria.id : null),
         categoria: p.categoria ? { id: p.categoria.id, nome: p.categoria.nome } : null,
-        imagens: p.imagens ?? null, // se existir no schema
-        sku: p.sku ?? null,         // se existir no schema
+        imagem: p.imagem ?? null,
+        imagens: p.imagens ?? null,
+        primaryImage: pickPrimaryImage(p), // ✅ único
+        sku: p.sku ?? null,
       },
     });
   } catch (err) {

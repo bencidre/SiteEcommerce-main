@@ -1,7 +1,9 @@
+/* eslint-disable prefer-const */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 type Categoria = { id: string; nome: string };
@@ -16,53 +18,44 @@ type Produto = {
   categoria?: { id?: string | number; nome?: string } | null;
   imagens?: any;
   imagem?: any;
+  primaryImage?: string | null;
 };
 
 function normalizeCategorias(data: any): Categoria[] {
   const candidates = [
-    data,
-    data?.categorias,
-    data?.data,
-    data?.items,
-    data?.results,
-    data?.rows,
-    data?.content,
-    data?.payload,
+    data, data?.categorias, data?.data, data?.items, data?.results,
+    data?.rows, data?.content, data?.payload,
     Array.isArray(data?.categoria) ? data?.categoria : undefined,
   ].filter(Array.isArray) as any[][];
-
   const arr: any[] = candidates[0] || [];
   return arr
     .map((c: any) => {
       const idRaw =
-        c?.id ??
-        c?._id ??
-        c?.idCategoria ??
-        c?.categoriaId ??
-        c?.value ??
-        c?.slug ??
-        c?.uuid ??
-        c?.codigo;
+        c?.id ?? c?._id ?? c?.idCategoria ?? c?.categoriaId ??
+        c?.value ?? c?.slug ?? c?.uuid ?? c?.codigo;
       const nomeRaw =
-        c?.nome ??
-        c?.name ??
-        c?.titulo ??
-        c?.title ??
-        c?.nomeCategoria ??
-        c?.label ??
-        c?.descricao ??
-        c?.slug;
-
-      return {
-        id: idRaw != null ? String(idRaw) : "",
-        nome: nomeRaw != null ? String(nomeRaw) : "Categoria",
-      };
+        c?.nome ?? c?.name ?? c?.titulo ?? c?.title ?? c?.nomeCategoria ??
+        c?.label ?? c?.descricao ?? c?.slug;
+      return { id: idRaw != null ? String(idRaw) : "", nome: nomeRaw != null ? String(nomeRaw) : "Categoria" };
     })
     .filter((c) => c.id !== "");
 }
 
+/** Normaliza qualquer caminho vindo do backend para algo servível pelo Next (/uploads/...) */
+function normalizePath(val: string): string {
+  let v = String(val).trim().replace(/\\/g, "/").replace(/^public\//i, "");
+  if (/^https?:\/\//i.test(v)) return v;
+  const m = v.match(/(?:^|\/)uploads\/(.+)$/i);
+  if (m) return `/uploads/${m[1]}`;
+  if (v.startsWith("/uploads/")) return v;
+  if (v.startsWith("uploads/")) return `/${v}`;
+  return `/uploads/${v.replace(/^\/+/, "")}`;
+}
+
 function getMainImageUrl(p: Produto): string | null {
-  // tenta encontrar um caminho relativo servível em /uploads/*
+  if (p.primaryImage && typeof p.primaryImage === "string") {
+    return normalizePath(p.primaryImage);
+  }
   const candidates: any[] = [];
   if (p.imagem) candidates.push(p.imagem);
   if (Array.isArray(p.imagens)) candidates.push(...p.imagens);
@@ -74,14 +67,29 @@ function getMainImageUrl(p: Produto): string | null {
         ? c
         : c?.url || c?.path || c?.src || c?.imagem || c?.nomeArquivo;
     if (!val) continue;
-    // se já começar com http, devolve direto; se for relativo, use o rewrite /uploads/*
-    if (/^https?:\/\//i.test(val)) return val;
-    if (val.startsWith("/uploads/")) return val;
-    if (val.includes("/uploads/")) return val.slice(val.indexOf("/uploads/"));
-    // fallback: assume nome em /uploads
-    return `/uploads/${val.replace(/^\/+/, "")}`;
+    return normalizePath(String(val));
   }
   return null;
+}
+
+/** Avatar SVG de fallback com iniciais (data URI) */
+function makeInitialsAvatar(nome: string, size = 96): string {
+  const initials = (nome || "Produto")
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
+  <rect width="100%" height="100%" fill="#f3f4f6"/>
+  <text x="50%" y="52%" dominant-baseline="middle" text-anchor="middle"
+        font-family="Inter, Arial, sans-serif" font-size="${Math.round(size*0.35)}" fill="#9ca3af">${initials}</text>
+</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
 export default function EditClient({ id }: { id: string }) {
@@ -119,7 +127,6 @@ export default function EditClient({ id }: { id: string }) {
       const data = await res.json();
       const norm = normalizeCategorias(data);
       setCategorias(norm);
-      // define default se ainda não houver categoria
       setForm((f) =>
         !f.categoriaId && norm[0]?.id ? { ...f, categoriaId: norm[0].id } : f
       );
@@ -143,10 +150,7 @@ export default function EditClient({ id }: { id: string }) {
       try {
         const res = await fetch(
           `/internal/superadmin/api/produtos/${encodeURIComponent(id)}`,
-          {
-            credentials: "include",
-            cache: "no-store",
-          }
+          { credentials: "include", cache: "no-store" }
         );
         if (!res.ok) return;
         const data = await res.json();
@@ -172,10 +176,10 @@ export default function EditClient({ id }: { id: string }) {
               : p.categoria?.id != null
               ? String(p.categoria.id)
               : "",
+          primaryImage: p.primaryImage ?? null,
         });
 
-        const img = getMainImageUrl(p);
-        setPreview(img);
+        setPreview(getMainImageUrl(p));
       } catch {
         // silencioso
       }
@@ -235,7 +239,6 @@ export default function EditClient({ id }: { id: string }) {
         fd.append("idCategoria", v);
       }
 
-      // ativo
       const ativoStr = form.ativo ? "true" : "false";
       fd.append("ativo", ativoStr);
       fd.append("isActive", ativoStr);
@@ -243,22 +246,15 @@ export default function EditClient({ id }: { id: string }) {
       fd.append("status", form.ativo ? "ativo" : "inativo");
       fd.append("produtoAtivo", ativoStr);
 
-      // imagem (no backend edição usa upload.single('imagem'))
-      if (file) {
-        fd.append("imagem", file);
-      }
+      // imagem (edição: upload.single('imagem'))
+      if (file) fd.append("imagem", file);
 
       const res = await fetch(
         `/internal/superadmin/produtos/${encodeURIComponent(id)}/edit`,
-        {
-          method: "POST",
-          body: fd,
-          credentials: "include",
-        }
+        { method: "POST", body: fd, credentials: "include" }
       );
 
       if (res.ok || (res.status >= 300 && res.status < 400)) {
-        // sucesso: volta para a lista
         router.push("/superadmin/produtos");
         return;
       }
@@ -282,9 +278,54 @@ export default function EditClient({ id }: { id: string }) {
     }
   }
 
+  // ==== Avatar com fallback Next -> Backend -> Iniciais ====
+  const BACKEND = process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "";
+  const avatarFallback = makeInitialsAvatar(form?.nome || `#${id}`, 96);
+
+  // preview pode ser: blob:, http(s) absoluto, ou relativo (/uploads/..)
+  const isAbs = !!preview && /^https?:\/\//i.test(preview);
+  const isBlob = !!preview && /^blob:/i.test(preview || "");
+  const relPreview = !!preview && !isAbs && !isBlob ? preview : "";
+  const firstAvatarSrc = preview ? encodeURI(preview) : avatarFallback;
+
   return (
     <main className="p-8 max-w-3xl mx-auto">
-      <h1 className="text-2xl font-semibold">Editar produto #{id}</h1>
+      {/* Cabeçalho com avatar (foto de perfil) */}
+      <div className="flex items-center gap-4">
+        <div className="h-24 w-24 rounded-full overflow-hidden border bg-white flex items-center justify-center">
+          <img
+            src={firstAvatarSrc}
+            alt="Imagem do produto"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+            data-try="next"
+            data-src-rel={relPreview || ""}
+            onError={(e) => {
+              const img = e.currentTarget as HTMLImageElement;
+              const tried = img.dataset.try;
+              const relPath = img.dataset.srcRel || "";
+              // 2ª tentativa: backend absoluto (só faz sentido se preview era relativo)
+              if (tried === "next" && relPath && BACKEND) {
+                img.src = encodeURI(`${BACKEND}${relPath}`);
+                img.dataset.try = "backend";
+                return;
+              }
+              // Fallback final: avatar com iniciais
+              img.src = avatarFallback;
+              img.dataset.try = "fallback";
+            }}
+          />
+        </div>
+        <div>
+          <h1 className="text-2xl font-semibold leading-tight">
+            {form?.nome ? `Editar: ${form.nome}` : `Editar produto #${id}`}
+          </h1>
+          <p className="text-sm text-gray-500">
+            Atualize os dados do produto, incluindo a imagem de perfil.
+          </p>
+        </div>
+      </div>
 
       <form onSubmit={onSubmit} className="mt-6 grid gap-4">
         {/* Categoria */}
@@ -376,26 +417,18 @@ export default function EditClient({ id }: { id: string }) {
           </label>
         </div>
 
-        {/* Imagem */}
+        {/* Imagem (apenas input; preview já está no avatar) */}
         <div>
-          <label className="block text-sm font-medium">Imagem</label>
-          {preview && (
-            <div className="mt-2">
-              {/* se for /uploads/* seu next.config já faz rewrite */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={preview}
-                alt="Pré-visualização"
-                className="h-28 w-28 object-cover rounded-lg border"
-              />
-            </div>
-          )}
+          <label className="block text-sm font-medium">Imagem (perfil)</label>
           <input
             type="file"
             accept="image/*"
             className="mt-2 w-full"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
+          <p className="mt-1 text-xs text-gray-500">
+            A imagem selecionada substituirá a atual.
+          </p>
         </div>
 
         {msg && (
