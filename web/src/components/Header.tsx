@@ -1,42 +1,78 @@
 // src/components/Header.tsx
-'use client';
+import Link from "next/link";
+import { headers } from "next/headers";
+import CartButton from "./cart-button";        // ✅ mesmo diretório
+import LogoutButton from "../components/Logout-button";     // ✅ mesmo diretório e nome/case igual ao arquivo
 
-import Link from 'next/link';
-import { useCart } from '@/context/cart';
-import { useAuth } from '@/lib/auth-context'; // <-- mesmo alias "@/lib/auth-context"
+type Me = { id?: string; email?: string; name?: string | null; nome?: string | null; role?: string | null };
 
-export default function Header() {
-  const { items } = useCart();
-  const { user, loading, logout } = useAuth();
+function baseUrlFrom(h: Headers) {
+  const proto =
+    h.get("x-forwarded-proto") ??
+    (process.env.NODE_ENV === "production" ? "https" : "http");
+  const host =
+    h.get("x-forwarded-host") ??
+    h.get("host") ??
+    (process.env.FRONT_ORIGIN?.replace(/^https?:\/\//, "") || "localhost:3001");
+  return `${proto}://${host}`;
+}
 
-  const count = items.reduce((acc, it) => acc + (it.qty ?? 1), 0);
+async function getMe(): Promise<Me | null> {
+  const h = await headers();
+  const base = baseUrlFrom(h);
+  const cookieHeader = h.get("cookie") || "";
+
+  try {
+    const res = await fetch(`${base}/api/auth/me`, {
+      cache: "no-store",
+      headers: { cookie: cookieHeader },
+      redirect: "manual",
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return (data?.user as Me) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function Header() {
+  const me = await getMe();
 
   return (
-    <header className="flex items-center justify-between p-4 border-b">
-      <Link href="/" className="text-lg font-semibold">Minha Loja</Link>
+    <header className="border-b bg-white">
+      <nav className="mx-auto max-w-6xl px-4 h-14 flex items-center gap-4">
+        <Link href="/" className="font-semibold">Minha Loja</Link>
 
-      <nav className="flex gap-4 items-center">
-        <Link href="/produtos">Produtos</Link>
-
-        {loading ? (
-          <span className="text-sm text-gray-500">carregando...</span>
-        ) : user ? (
-          <div className="flex items-center gap-3">
-            <span className="text-sm">Olá, <strong>{user.name || user.email}</strong></span>
-            <button onClick={logout} className="text-sm px-3 py-1 rounded border hover:bg-gray-50">Sair</button>
-          </div>
-        ) : (
-          <Link href="/login" className="px-3 py-1 rounded bg-black text-white text-sm">Entrar</Link>
-        )}
-
-        <Link href="/carrinho" className="relative inline-block">
-          <span role="img" aria-label="Carrinho">🛒</span>
-          {count > 0 && (
-            <span className="absolute -top-2 -right-2 text-xs rounded-full px-2 py-0.5 bg-red-600 text-white">
-              {count}
-            </span>
-          )}
+        <Link href="/produtos" className="text-sm text-gray-600 hover:text-black">
+          Produtos
         </Link>
+
+        <div className="ml-auto flex items-center gap-3">
+          <CartButton />
+
+          {me ? (
+            <>
+              <span className="text-sm text-gray-600">
+                Olá, {me.name || me.nome || me.email}
+              </span>
+              <Link
+                href="/conta/perfil"
+                className="rounded-xl bg-black text-white px-3 py-1.5 text-sm"
+              >
+                Perfil
+              </Link>
+              <LogoutButton />
+            </>
+          ) : (
+            <Link
+              href="/login"
+              className="rounded-xl bg-black text-white px-3 py-1.5 text-sm"
+            >
+              Entrar
+            </Link>
+          )}
+        </div>
       </nav>
     </header>
   );

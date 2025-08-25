@@ -1,6 +1,4 @@
-// src/lib/auth-context.tsx
 "use client";
-
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 
 type User = { id: string; email: string; name?: string | null; role?: string | null };
@@ -20,14 +18,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/me", { credentials: "include" });
+      const res = await fetch("/api/auth/me", { credentials: "include", cache: "no-store" });
       if (!res.ok) {
         setUser(null);
         return;
       }
       const data = await res.json();
       setUser(data.user ?? null);
-    } catch {
+    } catch (e) {
+      console.warn("[auth] refresh erro:", e);
       setUser(null);
     }
   }, []);
@@ -38,27 +37,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     try {
-      // 1) CSRF
-      const csrfRes = await fetch("/api/auth/csrf", { credentials: "include" });
-      if (!csrfRes.ok) return false;
+      // CSRF
+      const csrfRes = await fetch("/api/auth/csrf", { credentials: "include", cache: "no-store" });
+      if (!csrfRes.ok) {
+        console.error("[auth] csrf falhou", csrfRes.status);
+        return false;
+      }
       const { csrfToken } = await csrfRes.json();
 
-      // 2) Login
+      // Login (via Next -> Express)
       const res = await fetch("/api/auth/login", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-csrf-token": csrfToken,
-        },
+        headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
         credentials: "include",
         body: JSON.stringify({ email, password }),
       });
-      if (!res.ok) return false;
 
-      // 3) Recarrega usuário
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        console.error("[auth] login falhou", res.status, txt.slice(0, 200));
+        return false;
+      }
+
       await refresh();
       return true;
-    } catch {
+    } catch (e) {
+      console.error("[auth] login exception:", e);
       return false;
     }
   }, [refresh]);

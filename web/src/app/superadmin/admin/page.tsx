@@ -9,6 +9,13 @@ export default function AdminHome() {
   const [editId, setEditId] = useState("");
   const [search, setSearch] = useState("");
 
+  // estilos reutilizáveis (altura e tipografia iguais)
+  const controlH = "h-11"; // 44px — deixa tudo alinhado
+  const btnPrimary =
+    `inline-flex items-center justify-center ${controlH} px-4 rounded-xl bg-black text-white hover:bg-black/90 focus:outline-none focus:ring-2 focus:ring-black/20 transition whitespace-nowrap text-sm`;
+  const inputBase =
+    `${controlH} w-full rounded-xl border px-3 text-sm outline-none focus:ring-2 focus:ring-black/10`;
+
   // ➜ página Next de criação
   function goCreate() {
     router.push("/superadmin/produtos/criar");
@@ -36,28 +43,34 @@ export default function AdminHome() {
         <h1 className="text-2xl font-semibold">Dashboard do Superusuário</h1>
       </header>
 
+      {/* Cards com alturas alinhadas (botões no rodapé) */}
       <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {/* Criar produto */}
-        <div className="rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-medium">Criar produto</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Cadastre um novo produto no catálogo.
-          </p>
-          <button
-            onClick={goCreate}
-            className="mt-4 rounded-xl bg-gray-900 px-4 py-2.5 text-white hover:bg-black"
-          >
-            Ir para criação
-          </button>
+        <div className="rounded-2xl border bg-white p-5 shadow-sm grid grid-rows-[auto_1fr_auto] gap-3 min-h-[200px]">
+          <div>
+            <h2 className="text-lg font-medium">Criar produto</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Cadastre um novo produto no catálogo.
+            </p>
+          </div>
+          <div />{/* spacer */}
+          <div className="flex">
+            <button onClick={goCreate} className={btnPrimary}>
+              Ir para criação
+            </button>
+          </div>
         </div>
 
         {/* Editar produto */}
-        <div className="rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-medium">Editar produto</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Informe o ID do produto para editar.
-          </p>
-          <form onSubmit={goEdit} className="mt-4 flex items-center gap-2">
+        <div className="rounded-2xl border bg-white p-5 shadow-sm grid grid-rows-[auto_1fr_auto] gap-3 min-h-[200px]">
+          <div>
+            <h2 className="text-lg font-medium">Editar produto</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Informe o ID do produto para editar.
+            </p>
+          </div>
+          <div />{/* spacer */}
+          <form onSubmit={goEdit} className="flex items-stretch gap-2">
             <input
               type="text"
               inputMode="numeric"
@@ -65,44 +78,42 @@ export default function AdminHome() {
               placeholder="ID do produto"
               value={editId}
               onChange={(e) => setEditId(e.target.value)}
-              className="w-full rounded-xl border px-3 py-2 outline-none focus:ring-2 focus:ring-gray-900/10"
+              className={inputBase}
               aria-label="ID do produto"
               required
             />
-            <button
-              type="submit"
-              className="rounded-xl bg-gray-900 px-4 py-2.5 text-white hover:bg-black"
-            >
+            <button type="submit" className={btnPrimary}>
               Editar
             </button>
           </form>
         </div>
 
-        {/* Consultar produto (vai para a lista do Next) */}
-        <div className="rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-medium">Consultar produto</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Pesquise por nome, SKU ou deixe em branco para listar todos.
-          </p>
-          <form onSubmit={goConsult} className="mt-4 flex items-center gap-2">
+        {/* Consultar produto — tudo com a MESMA altura */}
+        <div className="rounded-2xl border bg-white p-5 shadow-sm grid grid-rows-[auto_1fr_auto] gap-3 min-h-[200px]">
+          <div>
+            <h2 className="text-lg font-medium">Consultar produto</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Pesquise por nome, SKU ou deixe em branco para listar todos.
+            </p>
+          </div>
+          <div />{/* spacer */}
+          {/* items-stretch garante que input e botões estiquem à MESMA altura */}
+          <form onSubmit={goConsult} className="flex items-stretch gap-2">
             <input
               type="text"
               placeholder="Buscar..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border px-3 py-2 outline-none focus:ring-2 focus:ring-gray-900/10"
+              className={inputBase}
               aria-label="Busca de produtos"
             />
-            <button
-              type="submit"
-              className="rounded-xl bg-gray-900 px-4 py-2.5 text-white hover:bg-black"
-            >
+            <button type="submit" className={btnPrimary}>
               Consultar
             </button>
             <button
               type="button"
               onClick={() => router.push("/superadmin/produtos")}
-              className="rounded-xl border px-4 py-2.5 hover:bg-gray-50"
+              className={btnPrimary}
               title="Abrir lista completa"
             >
               Abrir lista
@@ -113,31 +124,40 @@ export default function AdminHome() {
 
       {/* Categorias */}
       <section className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-medium">Criar categoria</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Cadastre uma nova categoria com nome, descrição e imagem.
-          </p>
-          <button
-            onClick={() => router.push("/superadmin/categorias/criar")}
-            className="mt-4 rounded-xl bg-gray-900 px-4 py-2.5 text-white hover:bg-black"
-          >
-            Ir para criação
-          </button>
+        <div className="rounded-2xl border bg-white p-5 shadow-sm grid grid-rows-[auto_1fr_auto] gap-3 min-h-[200px]">
+          <div>
+            <h2 className="text-lg font-medium">Criar categoria</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Cadastre uma nova categoria (somente nome).
+            </p>
+          </div>
+          <div />{/* spacer */}
+          <div className="flex">
+            <button
+              onClick={() => router.push("/superadmin/categorias/criar")}
+              className={btnPrimary}
+            >
+              Ir para criação
+            </button>
+          </div>
         </div>
 
-        {/* (Opcional) Quando tivermos a página, ligar este card */}
-        <div className="rounded-2xl border bg-white p-5 shadow-sm opacity-90">
-          <h2 className="text-lg font-medium">Listar categorias</h2>
-          <p className="mt-1 text-sm text-gray-600">
-            Visualize e gerencie categorias (podemos implementar depois).
-          </p>
-          <button
-            onClick={() => router.push("/superadmin/categorias")}
-            className="mt-4 rounded-xl border px-4 py-2.5 hover:bg-gray-50"
-          >
-            Abrir lista
-          </button>
+        <div className="rounded-2xl border bg-white p-5 shadow-sm grid grid-rows-[auto_1fr_auto] gap-3 min-h-[200px]">
+          <div>
+            <h2 className="text-lg font-medium">Listar categorias</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Visualize, edite ou exclua categorias.
+            </p>
+          </div>
+          <div />{/* spacer */}
+          <div className="flex">
+            <button
+              onClick={() => router.push("/superadmin/categorias")}
+              className={btnPrimary}
+            >
+              Abrir lista
+            </button>
+          </div>
         </div>
       </section>
     </main>

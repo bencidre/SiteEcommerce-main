@@ -1,28 +1,6 @@
-// src/app/api/auth/logout/route.ts
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { proxy } from "../../_lib/upstream";
 
-export const runtime = "nodejs";
-
-function clearAuthCookies(res: NextResponse) {
-  // zera os cookies (httpOnly + expira agora)
-  res.cookies.set("access_token", "", {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 0,
-  });
-  res.cookies.set("refresh_token", "", {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 0,
-  });
-}
-
-export async function POST(_req: NextRequest) {
-  const res = NextResponse.json({ ok: true });
-  clearAuthCookies(res);
-  return res;
+export async function POST(req: NextRequest) {
+  return proxy(req, "/api/auth/logout");
 }

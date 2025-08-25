@@ -1,10 +1,6 @@
-import { NextResponse } from "next/server";
-import { makeCsrfToken } from "@/lib/csrf";
+import { NextRequest } from "next/server";
+import { proxy } from "../../_lib/upstream";
 
-export async function GET() {
-  const token = makeCsrfToken();
-  const res = NextResponse.json({ csrfToken: token });
-  // CSRF cookie NÃO é httpOnly (double-submit)
-  res.cookies.set("csrf_token", token, { sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/" });
-  return res;
+export async function GET(req: NextRequest) {
+  return proxy(req, "/api/auth/csrf");
 }
