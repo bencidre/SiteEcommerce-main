@@ -7,6 +7,11 @@ function toInt(n) {
   return Number.isNaN(x) ? 0 : x;
 }
 
+function toBool(v) {
+  if (typeof v === 'boolean') return v;
+  return v === 'on' || v === 'true' || v === '1';
+}
+
 function computeAtivo(ativoInput, quantidadeNumber) {
   return toBool(ativoInput) && toInt(quantidadeNumber) > 0;
 }
@@ -31,7 +36,7 @@ function getUploadFiles(req, names = ['imagens', 'imagem']) {
 function toMoneyNumber(v) {
   if (v === undefined || v === null || v === '') return 0;
   if (typeof v === 'number') return v;
-  let s = String(v).trim();
+  let s = String(v).trim().replace(/\s/g, '');
   if (s.includes(',') && (s.includes('.') || s.match(/,\d{1,2}$/))) {
     s = s.replace(/\./g, '').replace(',', '.');
   }
@@ -39,10 +44,38 @@ function toMoneyNumber(v) {
   return Number.isNaN(n) ? 0 : n;
 }
 
-// Converte checkbox ("on"/true) em boolean
-function toBool(v) {
-  if (typeof v === 'boolean') return v;
-  return v === 'on' || v === 'true' || v === '1';
+// Clamp de percentual (1..90)
+function clampPercent(n) {
+  return Math.max(1, Math.min(90, Math.round(Number(n) || 0)));
+}
+
+// Datas auxiliares
+function toDateOrNull(v) {
+  if (!v) return null;
+  const d = new Date(String(v));
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/** Anti-lock helpers ------------------ */
+function isLockTimeout(err) {
+  return /Lock wait timeout|code:\s*1205/i.test(String(err?.message || ''));
+}
+
+async function withPrismaRetry(prisma, run, { retries = 3, baseDelayMs = 250 } = {}) {
+  let lastErr;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      // Falha rápida nesta sessão (em vez de travar 50s)
+      await prisma.$executeRawUnsafe('SET SESSION innodb_lock_wait_timeout = 5');
+      return await run();
+    } catch (e) {
+      lastErr = e;
+      if (!isLockTimeout(e) || attempt === retries) break;
+      // pequeno backoff incremental
+      await new Promise(r => setTimeout(r, baseDelayMs * attempt));
+    }
+  }
+  throw lastErr;
 }
 
 /** Controller ------------------------- */
@@ -171,13 +204,18 @@ class SuperAdminController {
         categoria_id,         // antigo
         usuario_id,           // opcional
         ativo,                // checkbox
+        // promo (aliases)
+        emPromocao, em_promocao, onSale, promocao,
+        descontoPercent, desconto_percent, percentual, discount,
+        promoIniciaEm, promo_inicia_em, saleStartsAt, startsAt,
+        promoTerminaEm, promo_termina_em, saleEndsAt, endsAt,
       } = req.body;
 
       const files = getUploadFiles(req, ['imagens', 'imagem']).slice(0, 5);
       const imagemPrincipal = files[0]?.filename ? `/uploads/${files[0].filename}` : null;
 
-      const valorNumber = toMoneyNumber(preco ?? valor);
-      const valorInt    = Math.round(valorNumber);     // Prisma: Int
+      const valorNumber = toMoneyNumber(preco ?? valor); // REAIS (número)
+      const valorInt    = Math.round(valorNumber * 100); // INT em CENTAVOS ✅
       const qtdNumber   = toInt(estoque ?? quantidade);
       const catId       = (categoriaId ?? categoria_id) ? toInt(categoriaId ?? categoria_id) : null;
       const sessUserId  = req.session?.usuarioLogado?.id || null;
@@ -186,6 +224,42 @@ class SuperAdminController {
       // calcula ativo efetivo: checkbox + estoque > 0
       const ativoEfetivo = computeAtivo(ativo, qtdNumber);
 
+      // ------ Promo (criação) ------
+      const promoFlagRaw = emPromocao ?? em_promocao ?? onSale ?? promocao;
+      const promoAtiva = promoFlagRaw === true || promoFlagRaw === 'true' || promoFlagRaw === '1' || promoFlagRaw === 'on';
+
+      const pctRaw = descontoPercent ?? desconto_percent ?? percentual ?? discount;
+      const pctNum = pctRaw != null ? clampPercent(pctRaw) : null;
+
+      const startsRaw = promoIniciaEm ?? promo_inicia_em ?? saleStartsAt ?? startsAt;
+      const endsRaw   = promoTerminaEm ?? promo_termina_em ?? saleEndsAt ?? endsAt;
+      const starts    = toDateOrNull(startsRaw);
+      const ends      = toDateOrNull(endsRaw);
+
+      const data = {
+        nome,
+        descricao,
+        imagem: imagemPrincipal,
+        valor: valorInt,
+        quantidade: qtdNumber,
+        ativo: ativoEfetivo,
+        categoria_id: catId,
+        usuario_id: usuarioId,
+        // promo na criação pode vir junto
+        emPromocao: !!promoAtiva,
+        descontoPercent: promoAtiva ? (pctNum ?? 1) : null,
+        promoIniciaEm: promoAtiva ? (starts || null) : null,
+        promoTerminaEm: promoAtiva ? (ends   || null) : null,
+      };
+
+      // ajusta ordem se invertido
+      if (data.emPromocao && data.promoIniciaEm && data.promoTerminaEm && data.promoIniciaEm > data.promoTerminaEm) {
+        const tmp = data.promoIniciaEm;
+        data.promoIniciaEm = data.promoTerminaEm;
+        data.promoTerminaEm = tmp;
+      }
+
+      // validações básicas
       const errors = [];
       if (!nome) errors.push({ msg: 'Nome é obrigatório.' });
       if (!descricao) errors.push({ msg: 'Descrição é obrigatória.' });
@@ -199,7 +273,7 @@ class SuperAdminController {
           titulo: 'Criar produto',
           categorias,
           usuario: sessUserId ? await this.prisma.usuario.findUnique({ where: { id: sessUserId } }) : null,
-          old: { nome, descricao, preco: valorInt, estoque: qtdNumber, categoriaId: catId, ativo: ativoEfetivo },
+          old: { nome, descricao, preco: valorNumber, estoque: qtdNumber, categoriaId: catId, ativo: ativoEfetivo },
           errors,
           success: null,
           error: ['Há erros no formulário.'],
@@ -208,18 +282,7 @@ class SuperAdminController {
         });
       }
 
-      await this.prisma.produto.create({
-        data: {
-          nome,
-          descricao,
-          imagem: imagemPrincipal,
-          valor: valorInt,
-          quantidade: qtdNumber,
-          ativo: ativoEfetivo,        // <- agora usando o cálculo
-          categoria_id: catId,
-          usuario_id: usuarioId,
-        },
-      });
+      await this.prisma.produto.create({ data });
 
       if (req.flash) req.flash('success', 'Produto criado com sucesso!');
       return res.redirect('/superadmin/produtos');
@@ -279,21 +342,26 @@ class SuperAdminController {
   async editProdutoId(req, res) {
     try {
       const idProduto = Number(req.params.idProduto);
+
+      // ⚠️ Nesta rota NÃO atualizamos campos de promoção.
+      // Promoção deve ser feita via PATCH dedicado: /api/produtos/:id/promocao
+
       const {
         categoria_id, categoriaId, usuario_id,
-        nome, descricao, valor, preco, quantidade, estoque, ativo
+        nome, descricao, valor, preco, quantidade, estoque, ativo,
+        // (aliases de promoção IGNORADOS AQUI)
       } = req.body;
 
+      // aceita any/single
       const files = getUploadFiles(req, ['imagens', 'imagem']).slice(0, 5);
 
+      // preço: reais -> centavos (INT)
       const valorNumber = toMoneyNumber(preco ?? valor);
-      const valorInt    = Math.round(valorNumber);     // Prisma: Int
+      const valorInt    = Math.round(valorNumber * 100);
       const qtdNumber   = toInt(estoque ?? quantidade);
       const catId       = (categoriaId ?? categoria_id) ? toInt(categoriaId ?? categoria_id) : null;
       const sessUserId  = req.session?.usuarioLogado?.id || null;
       const usuarioId   = usuario_id || sessUserId;
-
-      // calcula ativo efetivo para o UPDATE
       const ativoEfetivo = computeAtivo(ativo, qtdNumber);
 
       const data = {
@@ -301,20 +369,24 @@ class SuperAdminController {
         descricao,
         valor: valorInt,
         quantidade: qtdNumber,
-        ativo: ativoEfetivo,       // <- agora usando o cálculo
+        ativo: ativoEfetivo,
         categoria_id: catId,
         usuario_id: usuarioId,
       };
-
       if (files[0]?.filename) data.imagem = `/uploads/${files[0].filename}`;
 
-      // remove undefined (por segurança)
-      Object.keys(data).forEach(k => data[k] === undefined && delete data[k]);
+      // limpa undefined
+      Object.keys(data).forEach((k) => data[k] === undefined && delete data[k]);
 
-      await this.prisma.produto.update({
-        where: { id: idProduto },
-        data,
-      });
+      // Garantir que campos de promoção não sejam tocados aqui por engano
+      delete data.emPromocao;
+      delete data.descontoPercent;
+      delete data.promoIniciaEm;
+      delete data.promoTerminaEm;
+
+      await withPrismaRetry(this.prisma, () =>
+        this.prisma.produto.update({ where: { id: idProduto }, data })
+      );
 
       if (req.flash) req.flash('success', 'Produto atualizado com sucesso!');
       return res.redirect('/superadmin/produtos');

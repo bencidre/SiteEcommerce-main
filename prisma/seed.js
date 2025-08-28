@@ -1,21 +1,110 @@
-// prisma/seed.js
-const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcrypt');
+// prisma/seed.ts
+import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 
 async function main() {
-  const email = process.env.ADMIN_EMAIL || 'admin@site.com';
-  const plain = process.env.ADMIN_PASS  || 'admin123'; // troque depois!
-  const senha = await bcrypt.hash(plain, 10);
-
-  const admin = await prisma.usuario.upsert({
-    where: { email },
-    update: { senha, superusuario: 'ADMIN', nome: 'Admin' },
-    create: { email, nome: 'Admin', senha, superusuario: 'ADMIN' },
+  // Categoria base
+  const categoria = await prisma.categoria.upsert({
+    where: { id: 100 },                 // ID fixo para idempotência
+    update: { nome: "Camisetas" },
+    create: { id: 100, nome: "Camisetas", imagem: "/images/categorias/camisetas.png" },
   });
 
-  console.log('Admin pronto:', { email: admin.email, id: admin.id });
+  // Produto 1: promoção sempre ativa
+  await prisma.produto.upsert({
+    where: { id: 1001 },
+    update: {
+      nome: "Camiseta Premium",
+      imagem: "/images/sample/camiseta.jpg",
+      valor: 12990,           // centavos (R$ 129,90)
+      ativo: true,
+      categoria_id: categoria.id,
+      emPromocao: true,
+      descontoPercent: 20,
+      promoIniciaEm: null,
+      promoTerminaEm: null,
+    },
+    create: {
+      id: 1001,
+      nome: "Camiseta Premium",
+      imagem: "/images/sample/camiseta.jpg",
+      valor: 12990,
+      ativo: true,
+      categoria_id: categoria.id,
+      emPromocao: true,
+      descontoPercent: 20,
+      promoIniciaEm: null,
+      promoTerminaEm: null,
+    },
+  });
+
+  // Produto 2: sem promoção
+  await prisma.produto.upsert({
+    where: { id: 1002 },
+    update: {
+      nome: "Camiseta Básica",
+      imagem: "/images/sample/camiseta-basica.jpg",
+      valor: 7990,            // R$ 79,90
+      ativo: true,
+      categoria_id: categoria.id,
+      emPromocao: false,
+      descontoPercent: null,
+      promoIniciaEm: null,
+      promoTerminaEm: null,
+    },
+    create: {
+      id: 1002,
+      nome: "Camiseta Básica",
+      imagem: "/images/sample/camiseta-basica.jpg",
+      valor: 7990,
+      ativo: true,
+      categoria_id: categoria.id,
+      emPromocao: false,
+      descontoPercent: null,
+      promoIniciaEm: null,
+      promoTerminaEm: null,
+    },
+  });
+
+  // Produto 3: promoção com janela (ontem → +7 dias)
+  const now = new Date();
+  const starts = new Date(now.getTime() - 24 * 60 * 60 * 1000); // ontem
+  const ends = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // +7 dias
+
+  await prisma.produto.upsert({
+    where: { id: 1003 },
+    update: {
+      nome: "Calça Jeans Slim",
+      imagem: "/images/sample/calca-jeans.jpg",
+      valor: 19990,           // R$ 199,90
+      ativo: true,
+      categoria_id: categoria.id,
+      emPromocao: true,
+      descontoPercent: 15,
+      promoIniciaEm: starts,
+      promoTerminaEm: ends,
+    },
+    create: {
+      id: 1003,
+      nome: "Calça Jeans Slim",
+      imagem: "/images/sample/calca-jeans.jpg",
+      valor: 19990,
+      ativo: true,
+      categoria_id: categoria.id,
+      emPromocao: true,
+      descontoPercent: 15,
+      promoIniciaEm: starts,
+      promoTerminaEm: ends,
+    },
+  });
 }
 
-main().catch(e => { console.error(e); process.exit(1); })
-      .finally(() => prisma.$disconnect());
+main()
+  .then(async () => {
+    await prisma.$disconnect();
+  })
+  .catch(async (e) => {
+    console.error(e);
+    await prisma.$disconnect();
+    process.exit(1);
+  });

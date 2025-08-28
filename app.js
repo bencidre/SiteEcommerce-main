@@ -9,6 +9,8 @@ const session = require('express-session');
 const passport = require('passport');
 const flash = require('express-flash');
 const cors = require('cors');
+const { PrismaClient } = require('@prisma/client'); // ✅ Prisma no topo
+const prisma = new PrismaClient();
 
 // Routers
 const apiRouter = require('./routes/api');
@@ -105,7 +107,108 @@ app.use((req, res, next) => {
   next();
 });
 
-/* -------------------------------- Rotas ------------------------------ */
+/* --- INÍCIO: rotas utilitárias e de promoção (antes de montar routers) --- */
+
+// Healthcheck (útil p/ testar se o backend está de pé)
+app.get(['/api/_health', '/superadmin/api/_health'], (req, res) => {
+  res.json({ ok: true });
+});
+
+// Helpers locais
+function clampPercent(n) {
+  return Math.max(1, Math.min(90, Math.round(Number(n) || 0)));
+}
+function toDateOrNull(v) {
+  if (v == null || v === '') return null;
+  const d = new Date(String(v));
+  return isNaN(d.getTime()) ? null : d;
+}
+
+// GET estado da promoção do produto (duas rotas/aliases)
+app.get(
+  ['/api/produtos/:id/promocao', '/superadmin/api/produtos/:id/promocao'],
+  async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'ID inválido' });
+
+      const produto = await prisma.produto.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          emPromocao: true,
+          descontoPercent: true,
+          promoIniciaEm: true,
+          promoTerminaEm: true,
+        },
+      });
+
+      if (!produto) return res.status(404).json({ error: 'Produto não encontrado' });
+      return res.json(produto);
+    } catch (e) {
+      console.error('[GET promo]', e);
+      return res.status(500).json({ error: 'Erro interno' });
+    }
+  }
+);
+
+// PATCH atualiza a promoção do produto (duas rotas/aliases)
+app.patch(
+  ['/api/produtos/:id/promocao', '/superadmin/api/produtos/:id/promocao'],
+  async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) return res.status(400).json({ error: 'ID inválido' });
+
+      const { emPromocao, descontoPercent, promoIniciaEm, promoTerminaEm } = req.body || {};
+      const data = {};
+
+      if (typeof emPromocao === 'boolean') data.emPromocao = emPromocao;
+
+      if (data.emPromocao === false) {
+        data.descontoPercent = null;
+        data.promoIniciaEm = null;
+        data.promoTerminaEm = null;
+      } else if (data.emPromocao === true) {
+        if (descontoPercent != null) data.descontoPercent = clampPercent(descontoPercent);
+        if (promoIniciaEm !== undefined) data.promoIniciaEm = toDateOrNull(promoIniciaEm);
+        if (promoTerminaEm !== undefined) data.promoTerminaEm = toDateOrNull(promoTerminaEm);
+
+        // Corrige ordem invertida, se vier errado
+        if (data.promoIniciaEm && data.promoTerminaEm && data.promoIniciaEm > data.promoTerminaEm) {
+          const tmp = data.promoIniciaEm;
+          data.promoIniciaEm = data.promoTerminaEm;
+          data.promoTerminaEm = tmp;
+        }
+      }
+
+      if (Object.keys(data).length === 0) {
+        return res.status(400).json({ error: 'Nada para atualizar' });
+      }
+
+      const atualizado = await prisma.produto.update({
+        where: { id },
+        data,
+        select: {
+          id: true,
+          emPromocao: true,
+          descontoPercent: true,
+          promoIniciaEm: true,
+          promoTerminaEm: true,
+        },
+      });
+
+      return res.json(atualizado);
+    } catch (e) {
+      console.error('[PATCH promo]', e);
+      return res.status(500).json({ error: 'Erro interno' });
+    }
+  }
+);
+
+/* --- FIM: rotas utilitárias e de promoção -------------------------------- */
+
+/* -------------------------------- Rotas ----------------------------------- */
 app.use('/', usuarioRouter);
 app.use('/superadmin', superadminRouter);
 app.use('/pedidos', pedidosRouter);

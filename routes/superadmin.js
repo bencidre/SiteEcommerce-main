@@ -90,11 +90,15 @@ function toNumberOrNull(v) {
 }
 
 function getPreco(p) {
-  return toNumberOrNull(
-    p.preco ?? p.price ?? p.valor ?? p.precoProduto ?? p.preco_unitario ?? p.precoUnitario
+  // 1º: tente campos já em REAIS (strings/decimals)
+  const reais = toNumberOrNull(
+    p.preco ?? p.price ?? p.precoProduto ?? p.preco_unitario ?? p.precoUnitario
   );
+  if (reais != null) return reais;
+  // 2º: fallback para p.valor (INT em CENTAVOS) -> converte pra REAIS
+  const cents = toNumberOrNull(p.valor);
+  return cents != null ? cents / 100 : null;
 }
-
 function getEstoque(p) {
   return toNumberOrNull(
     p.estoque ?? p.stock ?? p.quantidade ?? p.qtd ?? p.qtdEstoque ?? p.estoqueAtual

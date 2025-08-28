@@ -19,7 +19,21 @@ type Produto = {
   imagens?: any;
   imagem?: any;
   primaryImage?: string | null;
+
+  // 🔥 Promoção (novos campos – opcionais)
+  emPromocao?: boolean | null;
+  descontoPercent?: number | string | null;
+  promoIniciaEm?: string | Date | null;
+  promoTerminaEm?: string | Date | null;
 };
+
+// Se definir NEXT_PUBLIC_BACKEND_ORIGIN (ex.: http://localhost:3000),
+// chamamos o backend direto (útil quando o rewrite do Next não está ativo).
+const API_ORIGIN =
+  (process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "").replace(/\/+$/, "");
+
+const apiUrl = (path: string) =>
+  API_ORIGIN ? `${API_ORIGIN}${path}` : path;
 
 function normalizeCategorias(data: any): Categoria[] {
   const candidates = [
@@ -92,6 +106,24 @@ function makeInitialsAvatar(nome: string, size = 96): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+// Helpers de promoção
+function toInputDateTimeLocal(d?: string | Date | null): string {
+  if (!d) return "";
+  const dt = new Date(d);
+  if (isNaN(dt.getTime())) return "";
+  // Monta yyyy-MM-ddTHH:mm no FUSO LOCAL (compatível com <input type="datetime-local">)
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const yyyy = dt.getFullYear();
+  const mm = pad(dt.getMonth() + 1);
+  const dd = pad(dt.getDate());
+  const hh = pad(dt.getHours());
+  const mi = pad(dt.getMinutes());
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+}
+function clampPercent(n: number) {
+  return Math.max(1, Math.min(90, Math.round(n)));
+}
+
 export default function EditClient({ id }: { id: string }) {
   const router = useRouter();
 
@@ -102,6 +134,11 @@ export default function EditClient({ id }: { id: string }) {
     estoque: "",
     categoriaId: "",
     ativo: true,
+    // promo defaults
+    emPromocao: false,
+    descontoPercent: "",
+    promoIniciaEm: null,
+    promoTerminaEm: null,
   });
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -140,46 +177,97 @@ export default function EditClient({ id }: { id: string }) {
 
   useEffect(() => {
     loadCategorias();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Prefill do produto
+  // Prefill do produto (incluindo promoção)
   useEffect(() => {
     let canceled = false;
     (async () => {
       try {
+        // 1) Produto base (superadmin)
         const res = await fetch(
           `/internal/superadmin/api/produtos/${encodeURIComponent(id)}`,
           { credentials: "include", cache: "no-store" }
         );
-        if (!res.ok) return;
-        const data = await res.json();
-        const p: Produto = data?.produto ?? data ?? {};
-        if (canceled) return;
+        if (res.ok) {
+          const data = await res.json();
+          const p: Produto = data?.produto ?? data ?? {};
+          if (canceled) return;
 
-        const precoNorm =
-          p.preco != null ? String(p.preco).replace(".", ",") : "";
-        const estoqueNorm = p.estoque != null ? String(p.estoque) : "";
+          const precoNorm = p.preco != null ? String(p.preco).replace(".", ",") : "";
+          const estoqueNorm = p.estoque != null ? String(p.estoque) : "";
 
-        setForm({
-          nome: p.nome ?? "",
-          descricao: p.descricao ?? "",
-          preco: precoNorm,
-          estoque: estoqueNorm,
-          ativo:
-            typeof p.ativo === "boolean"
-              ? p.ativo
-              : String((p as any)?.status ?? "").toLowerCase() !== "inativo",
-          categoriaId:
-            p.categoriaId != null
-              ? String(p.categoriaId)
-              : p.categoria?.id != null
-              ? String(p.categoria.id)
-              : "",
-          primaryImage: p.primaryImage ?? null,
-        });
+          // tolera vários nomes vindos do backend
+          const emPromocao =
+            typeof p.emPromocao === "boolean"
+              ? p.emPromocao
+              : Boolean((data?.produto ?? data)?.em_promocao ?? (data?.produto ?? data)?.onSale ?? (data?.produto ?? data)?.promocao);
 
-        setPreview(getMainImageUrl(p));
+          const descontoPercentRaw =
+            p.descontoPercent ??
+            (data?.produto ?? data)?.desconto_percent ??
+            (data?.produto ?? data)?.percentual ??
+            (data?.produto ?? data)?.discount;
+
+          const promoIniciaEm =
+            p.promoIniciaEm ??
+            (data?.produto ?? data)?.promo_inicia_em ??
+            (data?.produto ?? data)?.saleStartsAt ??
+            null;
+
+          const promoTerminaEm =
+            p.promoTerminaEm ??
+            (data?.produto ?? data)?.promo_termina_em ??
+            (data?.produto ?? data)?.saleEndsAt ??
+            null;
+
+          setForm({
+            nome: p.nome ?? "",
+            descricao: p.descricao ?? "",
+            preco: precoNorm,
+            estoque: estoqueNorm,
+            ativo:
+              typeof p.ativo === "boolean"
+                ? p.ativo
+                : String((p as any)?.status ?? "").toLowerCase() !== "inativo",
+            categoriaId:
+              p.categoriaId != null
+                ? String(p.categoriaId)
+                : p.categoria?.id != null
+                ? String(p.categoria.id)
+                : "",
+            primaryImage: p.primaryImage ?? null,
+
+            // promo (pode ser sobreposto pelo GET abaixo)
+            emPromocao,
+            descontoPercent: descontoPercentRaw ?? "",
+            promoIniciaEm: toInputDateTimeLocal(promoIniciaEm),
+            promoTerminaEm: toInputDateTimeLocal(promoTerminaEm),
+          });
+
+          setPreview(getMainImageUrl(p));
+        }
+
+        // 2) Promo (Prisma) — fonte da verdade (via /api ou backend direto)
+        const promoRes = await fetch(
+          apiUrl(`/api/produtos/${encodeURIComponent(id)}/promocao`),
+          { cache: "no-store", credentials: API_ORIGIN ? "include" : "same-origin" }
+        );
+
+        if (promoRes.ok) {
+          const pr = await promoRes.json();
+          // seu backend retorna o objeto direto; ainda toleramos `{ produto: {...} }`
+          const promo = pr?.produto ?? pr ?? {};
+          if (!canceled) {
+            setForm((f) => ({
+              ...f,
+              emPromocao: !!promo.emPromocao,
+              descontoPercent: promo.descontoPercent ?? (f.descontoPercent ?? ""),
+              promoIniciaEm: promo.promoIniciaEm ? toInputDateTimeLocal(promo.promoIniciaEm) : (f.promoIniciaEm ?? ""),
+              promoTerminaEm: promo.promoTerminaEm ? toInputDateTimeLocal(promo.promoTerminaEm) : (f.promoTerminaEm ?? ""),
+            }));
+          }
+        }
       } catch {
         // silencioso
       }
@@ -205,12 +293,10 @@ export default function EditClient({ id }: { id: string }) {
     try {
       const fd = new FormData();
 
-      // normaliza preço para ponto decimal
-      const preco =
-        (form.preco ?? "")
-          .toString()
-          .replace(/\./g, "")
-          .replace(",", ".") || "";
+      // normaliza preço (reais -> número) e gera centavos
+      const precoStr = (form.preco ?? "").toString();
+      const precoNum = Number(precoStr.replace(/\./g, "").replace(",", "."));
+      const valorCentavos = Number.isFinite(precoNum) ? Math.round(precoNum * 100) : 0;
 
       if (form.nome) {
         fd.append("nome", String(form.nome));
@@ -222,11 +308,19 @@ export default function EditClient({ id }: { id: string }) {
         fd.append("descricao", String(form.descricao));
         fd.append("description", String(form.descricao));
       }
-      if (preco !== "") {
-        fd.append("preco", preco);
-        fd.append("price", preco);
-        fd.append("valor", preco);
-      }
+
+      // 🔧 Fonte da verdade: centavos (INT) – SEMPRE enviar
+      fd.append("valor", String(valorCentavos));
+      fd.append("valor_centavos", String(valorCentavos));
+      fd.append("priceCents", String(valorCentavos));
+      fd.append("preco_cents", String(valorCentavos));
+
+      // 🔧 Compat: enviar reais SEM MILHAR e com 2 casas
+      const precoUS = Number.isFinite(precoNum) ? precoNum.toFixed(2) : "0.00"; // "1234.00"
+      const precoBR = precoUS.replace(".", ",");                                // "1234,00"
+      fd.append("preco", precoBR);   // se o backend lê pt-BR
+      fd.append("price", precoUS);   // se o backend lê en-US
+
       if (form.estoque !== "") {
         fd.append("estoque", String(form.estoque));
         fd.append("stock", String(form.estoque));
@@ -246,34 +340,114 @@ export default function EditClient({ id }: { id: string }) {
       fd.append("status", form.ativo ? "ativo" : "inativo");
       fd.append("produtoAtivo", ativoStr);
 
+      // (Opcional) Promo nos aliases do superadmin — não confiamos nisso para persistir
+      const emPromocao = !!form.emPromocao;
+      const pctStr = String(form.descontoPercent ?? "").trim();
+
+      fd.append("emPromocao", emPromocao ? "true" : "false");
+      fd.append("em_promocao", emPromocao ? "1" : "0");
+      fd.append("onSale", emPromocao ? "true" : "false");
+      fd.append("promocao", emPromocao ? "true" : "false");
+
+      if (emPromocao) {
+        if (pctStr === "" || isNaN(Number(pctStr))) {
+          setMsg("❌ Informe o percentual de desconto (1 a 90).");
+          setLoading(false);
+          return;
+        }
+        const pct = clampPercent(Number(pctStr));
+        fd.append("descontoPercent", String(pct));
+        fd.append("desconto_percent", String(pct));
+        fd.append("percentual", String(pct));
+        fd.append("discount", String(pct));
+
+        const startsISO = form.promoIniciaEm ? new Date(form.promoIniciaEm as string).toISOString() : "";
+        const endsISO = form.promoTerminaEm ? new Date(form.promoTerminaEm as string).toISOString() : "";
+
+        if (startsISO) {
+          fd.append("promoIniciaEm", startsISO);
+          fd.append("promo_inicia_em", startsISO);
+          fd.append("saleStartsAt", startsISO);
+          fd.append("startsAt", startsISO);
+        }
+        if (endsISO) {
+          fd.append("promoTerminaEm", endsISO);
+          fd.append("promo_termina_em", endsISO);
+          fd.append("saleEndsAt", endsISO);
+          fd.append("endsAt", endsISO);
+        }
+      } else {
+        fd.append("descontoPercent", "");
+        fd.append("promoIniciaEm", "");
+        fd.append("promoTerminaEm", "");
+      }
+
       // imagem (edição: upload.single('imagem'))
       if (file) fd.append("imagem", file);
 
+      // 1) Salva no superadmin
       const res = await fetch(
         `/internal/superadmin/produtos/${encodeURIComponent(id)}/edit`,
         { method: "POST", body: fd, credentials: "include" }
       );
 
-      if (res.ok || (res.status >= 300 && res.status < 400)) {
-        router.push("/superadmin/produtos");
+      const okSuper = res.ok || (res.status >= 300 && res.status < 400);
+      if (!okSuper) {
+        let err = `❌ Falha ao atualizar (HTTP ${res.status}).`;
+        try {
+          const ct = res.headers.get("content-type") || "";
+          if (ct.includes("application/json")) {
+            const d = await res.json();
+            err = d?.error || d?.message || err;
+          } else {
+            const txt = await res.text();
+            if (txt) err = `${err}\n${txt.slice(0, 400)}`;
+          }
+        } catch {}
+        setMsg(err);
+        setLoading(false);
         return;
       }
 
-      let err = `❌ Falha ao atualizar (HTTP ${res.status}).`;
+      // 2) Persiste a promoção no Prisma (fonte da verdade)
       try {
-        const ct = res.headers.get("content-type") || "";
-        if (ct.includes("application/json")) {
-          const d = await res.json();
-          err = d?.error || d?.message || err;
-        } else {
-          const txt = await res.text();
-          if (txt) err = `${err}\n${txt.slice(0, 400)}`;
+        const payloadPromo: {
+          emPromocao: boolean;
+          descontoPercent: number | null;
+          promoIniciaEm: string | null;
+          promoTerminaEm: string | null;
+        } = {
+          emPromocao: !!form.emPromocao,
+          descontoPercent: form.emPromocao ? Number(form.descontoPercent ?? 0) : null,
+          promoIniciaEm: form.emPromocao && form.promoIniciaEm ? new Date(String(form.promoIniciaEm)).toISOString() : null,
+          promoTerminaEm: form.emPromocao && form.promoTerminaEm ? new Date(String(form.promoTerminaEm)).toISOString() : null,
+        };
+
+        if (payloadPromo.emPromocao) {
+          if (payloadPromo.descontoPercent == null) {
+            throw new Error("descontoPercent é obrigatório quando a promoção está ativa.");
+          }
+          payloadPromo.descontoPercent = clampPercent(payloadPromo.descontoPercent);
         }
-      } catch {}
-      setMsg(err);
+
+        const resp = await fetch(apiUrl(`/api/produtos/${encodeURIComponent(id)}/promocao`), {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payloadPromo),
+          credentials: API_ORIGIN ? "include" : "same-origin",
+        });
+
+        if (!resp.ok) {
+          const t = await resp.text().catch(() => "");
+          setMsg(`⚠️ Produto salvo, mas a promoção não foi persistida: ${t || "erro"}`);
+        }
+      } catch (e: any) {
+        setMsg(`⚠️ Produto salvo, mas a promoção não foi persistida: ${e?.message || e}`);
+      }
+
+      router.push("/superadmin/produtos");
     } catch {
       setMsg("❌ Erro de rede.");
-    } finally {
       setLoading(false);
     }
   }
@@ -322,7 +496,7 @@ export default function EditClient({ id }: { id: string }) {
             {form?.nome ? `Editar: ${form.nome}` : `Editar produto #${id}`}
           </h1>
           <p className="text-sm text-gray-500">
-            Atualize os dados do produto, incluindo a imagem de perfil.
+            Atualize os dados do produto, incluindo promoções e imagem de perfil.
           </p>
         </div>
       </div>
@@ -376,6 +550,59 @@ export default function EditClient({ id }: { id: string }) {
             value={form.descricao ?? ""}
             onChange={(e) => setField("descricao", e.target.value)}
           />
+        </div>
+
+        {/* 🔥 Promoção */}
+        <div className="grid gap-3 rounded-lg border p-4 bg-gray-50">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={!!form.emPromocao}
+              onChange={(e) => setField("emPromocao", e.target.checked)}
+            />
+            <span className="text-sm font-medium">Ativar promoção</span>
+          </label>
+
+          {form.emPromocao && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-sm font-medium">Percentual (%)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={String(form.descontoPercent ?? "")}
+                    onChange={(e) => setField("descontoPercent", e.target.value)}
+                    required
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Aceita de 1 a 90.</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium">Início</label>
+                  <input
+                    type="datetime-local"
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={String(form.promoIniciaEm ?? "")}
+                    onChange={(e) => setField("promoIniciaEm", e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium">Fim</label>
+                  <input
+                    type="datetime-local"
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={String(form.promoTerminaEm ?? "")}
+                    onChange={(e) => setField("promoTerminaEm", e.target.value)}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-gray-500">
+                Se não definir datas, a promoção fica ativa imediatamente.
+              </p>
+            </>
+          )}
         </div>
 
         {/* Preço + Estoque */}
