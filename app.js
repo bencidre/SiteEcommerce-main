@@ -218,6 +218,67 @@ app.use('/pass', passRouter);
 // ❌ Evita conflito com rotas já tratadas em /routes/api.js
 // app.use('/api/site', require('./routes/siteUsuarios'));
 
+// --- INÍCIO: lista de promoções ---
+app.get(['/api/promocoes', '/superadmin/api/promocoes'], async (req, res) => {
+  try {
+    const now = new Date();
+    const activeOnly = (req.query.active ?? '1') !== '0';              // ?active=0 para ver futuras/expiradas também
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 12));
+    const skip  = Math.max(0, parseInt(req.query.skip, 10) || 0);
+    const order = String(req.query.order || 'discount');               // discount | recent | id
+
+    const activeWhere = {
+      emPromocao: true,
+      OR: [
+        { AND: [{ promoIniciaEm: null }, { promoTerminaEm: null }] },
+        { AND: [{ promoIniciaEm: { lte: now } }, { promoTerminaEm: null }] },
+        { AND: [{ promoIniciaEm: null }, { promoTerminaEm: { gte: now } }] },
+        { AND: [{ promoIniciaEm: { lte: now } }, { promoTerminaEm: { gte: now } }] },
+      ],
+    };
+    const where = activeOnly ? activeWhere : { emPromocao: true };
+
+    let orderBy = [{ descontoPercent: 'desc' }, { promoIniciaEm: 'desc' }, { id: 'desc' }];
+    if (order === 'recent') orderBy = [{ updatedAt: 'desc' }, { id: 'desc' }];
+    if (order === 'id')     orderBy = [{ id: 'desc' }];
+
+    const items = await prisma.produto.findMany({
+      where,
+      orderBy,
+      skip,
+      take: limit,
+      select: {
+        id: true, nome: true, imagem: true, valor: true,
+        emPromocao: true, descontoPercent: true, promoIniciaEm: true, promoTerminaEm: true,
+      },
+    });
+
+    const mapped = items.map(p => {
+      const valorCentavos = Number(p.valor || 0);
+      const pct = Number(p.descontoPercent || 0);
+      const precoPromocionalCentavos = Math.max(0, Math.round(valorCentavos * (100 - pct) / 100));
+      return {
+        id: p.id,
+        nome: p.nome,
+        imagem: p.imagem,
+        valorCentavos,
+        emPromocao: !!p.emPromocao,
+        descontoPercent: pct || null,
+        promoIniciaEm: p.promoIniciaEm,
+        promoTerminaEm: p.promoTerminaEm,
+        precoPromocionalCentavos,
+      };
+    });
+
+    res.json({ items: mapped, skip, limit, count: mapped.length });
+  } catch (e) {
+    console.error('[GET /api/promocoes]', e);
+    res.status(500).json({ error: 'Erro interno' });
+  }
+});
+// --- FIM: lista de promoções ---
+
+
 /* ------------------------------- 404 --------------------------------- */
 // Se for API, responde JSON. Senão, renderiza view amigável.
 app.use((req, res) => {

@@ -1,8 +1,8 @@
 // src/components/Header.tsx
 import Link from "next/link";
 import { headers } from "next/headers";
-import CartButton from "./cart-button";        // ✅ mesmo diretório
-import LogoutButton from "../components/Logout-button";     // ✅ mesmo diretório e nome/case igual ao arquivo
+import CartButton from "./cart-button";
+import LogoutButton from "./Logout-button"; // ✅ mesmo diretório
 
 type Me = { id?: string; email?: string; name?: string | null; nome?: string | null; role?: string | null };
 
@@ -46,6 +46,9 @@ export default async function Header() {
 
         <Link href="/produtos" className="text-sm text-gray-600 hover:text-black">
           Produtos
+        </Link>
+        <Link href="/promocoes" className="text-sm text-gray-600 hover:text-black">
+          Promoções
         </Link>
 
         <div className="ml-auto flex items-center gap-3">

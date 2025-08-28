@@ -18,22 +18,26 @@ export type Produto = {
   categoria?: Categoria | null;
 };
 
-// ====== Base URL (SSR vs Browser) ======
-const isBrowser = typeof window !== "undefined";
+// ====== Helpers de URL/fetch ======
+function serverBase() {
+  return (
+    process.env.BACKEND_URL ||
+    process.env.NEXT_PUBLIC_BACKEND_URL ||
+    "http://localhost:3000"
+  );
+}
 
-// Ordem de preferência:
-// BACKEND_URL (server) -> NEXT_PUBLIC_BACKEND_URL (server/client) -> localhost:3000
-const SERVER_BASE =
-  process.env.BACKEND_URL ||
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  "http://localhost:3000";
+function makeUrl(pathOrUrl: string) {
+  // Se já for absoluta, retorna como está
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  // No servidor, precisa ser absoluta
+  if (typeof window === "undefined") return `${serverBase()}${pathOrUrl}`;
+  // No browser, pode ser relativa (Next rewrite cuida)
+  return pathOrUrl;
+}
 
-// No browser usamos path relativo (para o rewrite do Next). No servidor usamos base absoluta.
-const BASE = isBrowser ? "" : SERVER_BASE;
-
-// ====== Helper de fetch ======
-async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = `${BASE}${path}`;
+async function getJSON<T>(pathOrUrl: string, init?: RequestInit): Promise<T> {
+  const url = makeUrl(pathOrUrl);
   const res = await fetch(url, { ...init, cache: "no-store" });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -42,7 +46,7 @@ async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-// ====== Normalizadores (aceitam array direto ou objeto envelopado) ======
+// ====== Normalizadores ======
 function normalizeArray<T = any>(data: any, key: string): T[] {
   if (Array.isArray(data)) return data as T[];
   if (data && Array.isArray(data[key])) return data[key] as T[];
@@ -62,13 +66,35 @@ export async function listCategorias(): Promise<Categoria[]> {
   return normalizeArray<Categoria>(data, "categorias");
 }
 
-export async function listPromocoes() {
-  const base = process.env.NEXT_PUBLIC_FRONT_ORIGIN ?? "";
-  const res = await fetch(`${base}/api/products/on-sale`, { cache: "no-store" });
-  if (!res.ok) return { produtos: [] };
-  const json = await res.json();
-  return { produtos: json.products }; // mantém o mesmo shape que você usa na Home
+/** Lista promoções do backend: GET /api/promocoes?active=1&limit=24 */
+export async function listPromocoes(limit = 24) {
+  // 1) Tenta endpoint dedicado do backend (quando existir)
+  try {
+    const data = await getJSON<any>(`/api/products/on-sale?active=1&limit=${limit}`);
+    const produtos: any[] = Array.isArray(data)
+      ? data
+      : data.products ?? data.produtos ?? data.items ?? [];
+    return { produtos };
+  } catch {
+    // 2) Fallback: lê todos e filtra por promoção ativa
+    const all = await getJSON<any>("/api/produtos");
+    const arr: any[] = Array.isArray(all) ? all : all.produtos ?? all.items ?? [];
+    const now = Date.now();
+
+    const isActive = (p: any) => {
+      if (!p?.emPromocao) return false;
+      const start = p?.promoIniciaEm ? new Date(p.promoIniciaEm).getTime() : null;
+      const end   = p?.promoTerminaEm ? new Date(p.promoTerminaEm).getTime() : null;
+      if (start && now < start) return false;
+      if (end && now > end) return false;
+      return true;
+    };
+
+    const produtos = arr.filter(isActive).slice(0, limit);
+    return { produtos };
+  }
 }
+
 
 export async function salvarPromocao(id: number, payload: {
   emPromocao: boolean;
@@ -76,10 +102,11 @@ export async function salvarPromocao(id: number, payload: {
   promoIniciaEm?: string | null;
   promoTerminaEm?: string | null;
 }) {
-  const res = await fetch(`/api/produtos/${id}/promocao`, {
+  const res = await fetch(makeUrl(`/api/produtos/${id}/promocao`), {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
+    cache: "no-store",
   });
   if (!res.ok) {
     const t = await res.text().catch(() => "");
@@ -99,22 +126,19 @@ export async function getProduto(id: string | number): Promise<Produto | null> {
 }
 
 /**
- * Tenta buscar /api/categorias/:id. Se não houver esse endpoint,
- * faz um fallback: lê todas as categorias e produtos e monta o objeto.
+ * Tenta /api/categorias/:id; se não houver, faz fallback lendo tudo.
  */
 export async function getCategoria(
   id: string | number
 ): Promise<(Categoria & { produtos?: Produto[] }) | null> {
-  // 1) Tenta endpoint dedicado
   try {
     const data = await getJSON<any>(`/api/categorias/${id}`);
     const cat = normalizeObject<Categoria>(data, "categoria");
     if (cat) return cat as Categoria & { produtos?: Produto[] };
   } catch {
-    // prossegue para o fallback
+    // fallback
   }
 
-  // 2) Fallback (monta categoria + seus produtos)
   const [categorias, produtos] = await Promise.all([
     listCategorias().catch<Categoria[]>(() => []),
     listProdutos().catch<Produto[]>(() => []),
@@ -135,10 +159,9 @@ export async function getCategoria(
 
 /* ============================================================
  * 🔽 PERFIL 🔽
- * Contrato explícito para os endpoints usados no ProfileForm:
+ * Endpoints:
  *   - GET  /api/site/profile
  *   - PUT  /api/site/profile
- * Usa getJSON + BASE (SSR/CSR) e mantém credenciais no browser.
  * ============================================================ */
 
 export type Perfil = {
@@ -158,7 +181,6 @@ export type Perfil = {
 export type ProfileResponse = { user: Perfil | null };
 
 export async function getProfile(): Promise<ProfileResponse> {
-  // aceita tanto { user: {...} } quanto {...} direto
   const data = await getJSON<any>("/api/site/profile", {
     credentials: "include",
   });

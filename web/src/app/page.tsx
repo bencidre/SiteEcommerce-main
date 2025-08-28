@@ -1,6 +1,6 @@
 // web/src/app/page.tsx
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import HeroSimple from "../../src/components/HeroCarousel";
+import HeroSimple from "@/components/HeroCarousel";
 import CategoryBar from "@/components/CategoryBar";
 import ProductCardSmall from "@/components/ProductCardSmall";
 import { listCategorias, listProdutos, listPromocoes } from "../lib/api";
@@ -8,13 +8,14 @@ import { listCategorias, listProdutos, listPromocoes } from "../lib/api";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const catRes = await listCategorias().catch(() => ([] as any));
+  const [catRes, promoRes, prodRes] = await Promise.all([
+    listCategorias().catch(() => [] as any),
+    listPromocoes().catch(() => ({ produtos: [] as any[] })),
+    listProdutos().catch(() => [] as any),
+  ]);
+
   const categorias = (catRes as any).categorias ?? catRes ?? [];
-
-  const promoRes = await listPromocoes().catch(() => ({ produtos: [] as any[] }));
-  const promocoes = promoRes.produtos ?? [];
-
-  const prodRes = await listProdutos().catch(() => ([] as any));
+  const promocoes: any[] = (promoRes as any).produtos ?? [];
   const produtos = (prodRes as any).produtos ?? prodRes ?? [];
 
   const slides = ["/banners/hero-1.png", "/banners/hero-2.png", "/banners/hero-3.png"];
@@ -36,12 +37,22 @@ export default async function Home() {
       {/* ✅ Promoções */}
       {promocoes.length > 0 && (
         <section className="container mx-auto px-4 py-8 text-center">
-          <h2 className="text-2xl font-semibold tracking-tight">Promoções</h2>
-          <p className="mt-2 text-gray-500">Valor inicial e valor atual com desconto</p>
+          <div className="flex items-end justify-between max-w-6xl mx-auto">
+            <div className="text-left">
+              <h2 className="text-2xl font-semibold tracking-tight">Promoções</h2>
+              <p className="mt-2 text-gray-500">Valor inicial e valor atual com desconto</p>
+            </div>
+            <a
+              href="/promocoes"
+              className="text-sm text-gray-700 hover:text-black underline underline-offset-4"
+            >
+              Ver todas as promoções
+            </a>
+          </div>
 
           <div className="mt-6 flex flex-wrap justify-center gap-5">
             {promocoes.map((p: any) => (
-              <div key={p.id} className="w-[200px] sm:w-[220px] md:w-[240px]">
+              <div key={p.id ?? `${p.nome}-${p.preco}-${Math.random()}`} className="w-[200px] sm:w-[220px] md:w-[240px]">
                 <ProductCardSmall p={p} />
               </div>
             ))}
@@ -56,7 +67,7 @@ export default async function Home() {
 
         <div className="mt-6 flex flex-wrap justify-center gap-5">
           {produtos.map((p: any) => (
-            <div key={p.id} className="w-[200px] sm:w-[220px] md:w-[240px]">
+            <div key={p.id ?? `${p.nome}-${Math.random()}`} className="w-[200px] sm:w-[220px] md:w-[240px]">
               <ProductCardSmall p={p} />
             </div>
           ))}

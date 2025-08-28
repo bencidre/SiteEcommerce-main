@@ -1,3 +1,4 @@
+// web/src/app/produtos/[id]/page.tsx
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @next/next/no-html-link-for-pages */
 import Link from "next/link";
@@ -5,42 +6,77 @@ import { notFound } from "next/navigation";
 import { getProduto } from "@/lib/api";
 import { fixUrl } from "@/lib/fixUrl";
 import AddToCartButton from "@/components/AddToCartButton";
-import type { Produto as CartProduto } from "@/context/cart"; // 👈 importe o tipo do carrinho
+import type { Produto as CartProduto } from "@/context/cart";
 
 export const dynamic = "force-dynamic";
+
+/* ===== Helpers de preço/promoção ===== */
+function formatBRL(cents: number) {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).format((cents || 0) / 100);
+}
+
+// Garante centavos (int). Se vier float (reais), *100.
+function normalizeValorToCents(v: any): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Number.isInteger(n) ? n : Math.round(n * 100);
+}
+function clampPercent(n: any) {
+  const x = Math.round(Number(n) || 0);
+  return Math.max(1, Math.min(90, x));
+}
+function isPromoActive(p: any) {
+  if (!p?.emPromocao) return false;
+  const now = Date.now();
+  const start = p?.promoIniciaEm ? new Date(p.promoIniciaEm).getTime() : null;
+  const end   = p?.promoTerminaEm ? new Date(p.promoTerminaEm).getTime() : null;
+  if (start && now < start) return false;
+  if (end && now > end) return false;
+  return true;
+}
+function computePrices(p: any) {
+  const originalCents = normalizeValorToCents(p?.valor);
+  const active = isPromoActive(p);
+  const pct = clampPercent(p?.descontoPercent);
+
+  if (active && pct) {
+    const currentCents = Math.round(originalCents * (100 - pct) / 100);
+    return { originalCents, currentCents, hasPromo: true, pct };
+  }
+  return { originalCents, currentCents: originalCents, hasPromo: false, pct: 0 };
+}
 
 export default async function ProdutoDetalhe({
   params,
 }: {
-  params: Promise<{ id: string }>;
+  params: { id: string };
 }) {
-  const { id } = await params;
+  const { id } = params;
 
   const produto = await getProduto(id).catch(() => null);
   if (!produto) return notFound();
 
-  // 🔧 Converte API → tipo esperado pelo carrinho
+  const { originalCents, currentCents, hasPromo, pct } = computePrices(produto);
+
+  // Produto a ser enviado ao carrinho: usar preço ATUAL (com desconto) em centavos
   const produtoParaCarrinho: CartProduto = {
-    id: (produto as any).id,                         // se no carrinho for string|number, "as any" resolve
+    id: (produto as any).id,
     nome: produto.nome ?? "",
     imagem: produto.imagem ?? undefined,
-    valor: Number(produto.valor ?? 0),               // garante que NÃO seja undefined
+    valor: currentCents, // 💡 já com o desconto e em CENTAVOS
     categoria: produto.categoria
       ? {
           id: (produto.categoria as any).id,
           nome: produto.categoria.nome ?? undefined,
         }
-      : undefined,                                   // null → undefined (o tipo do carrinho não aceita null)
-    // ⚠️ NÃO inclua chaves que não existem no tipo do carrinho (ex.: descricao)
+      : undefined,
   };
 
   const categoriaNome = produto?.categoria?.nome ?? "Categoria";
   const categoriaId = produto?.categoria?.id;
-
-  const precoBRL = Number(produto?.valor ?? 0).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
 
   return (
     <main className="container mx-auto px-4 py-8">
@@ -49,6 +85,7 @@ export default async function ProdutoDetalhe({
       </Link>
 
       <div className="mt-4 grid gap-8 lg:grid-cols-2 items-start">
+        {/* Imagem */}
         <div className="rounded-lg bg-white p-4 shadow-sm">
           <div className="w-full max-w-sm sm:max-w-md mx-auto lg:mx-0">
             <img
@@ -60,6 +97,7 @@ export default async function ProdutoDetalhe({
           </div>
         </div>
 
+        {/* Infos */}
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">
             {produto?.nome ?? "Produto"}
@@ -81,14 +119,32 @@ export default async function ProdutoDetalhe({
             )}
           </div>
 
-          <p className="mt-6 text-2xl font-bold text-emerald-600">{precoBRL}</p>
+          {/* Preço com promoção */}
+          <div className="mt-6">
+            {hasPromo ? (
+              <div className="flex items-baseline gap-3">
+                <span className="text-2xl font-bold text-emerald-600">
+                  {formatBRL(currentCents)}
+                </span>
+                <span className="text-sm line-through text-gray-500">
+                  {formatBRL(originalCents)}
+                </span>
+                <span className="text-xs rounded-md bg-green-100 text-green-800 px-2 py-0.5">
+                  -{pct}%
+                </span>
+              </div>
+            ) : (
+              <p className="text-2xl font-bold text-emerald-600">
+                {formatBRL(originalCents)}
+              </p>
+            )}
+          </div>
 
           <p className="mt-4 leading-relaxed text-gray-700">
             {produto?.descricao || "Sem descrição."}
           </p>
 
           <div className="mt-8">
-            {/* ✅ agora passa o shape do carrinho */}
             <AddToCartButton produto={produtoParaCarrinho} qtd={1} />
           </div>
         </div>
