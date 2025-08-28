@@ -5,7 +5,12 @@
   "scripts": {
     "dev": "cross-env CHOKIDAR_USEPOLLING=1 WATCHPACK_POLLING=true next dev -p 3001",
     "build": "next build",
-    "start": "next start -p 3001"
+    "start": "next start -p 3001",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:integration": "jest --testPathPattern=tests/integration",
+    "test:unit": "jest --testPathPattern=src",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@prisma/client": "^6.14.0",

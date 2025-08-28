@@ -1,14 +1,18 @@
+// web/src/app/page.tsx
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import HeroSimple from "../../src/components/HeroCarousel";
 import CategoryBar from "@/components/CategoryBar";
 import ProductCardSmall from "@/components/ProductCardSmall";
-import { listCategorias, listProdutos } from "../lib/api";
+import { listCategorias, listProdutos, listPromocoes } from "../lib/api";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const catRes = await listCategorias().catch(() => ([] as any));
   const categorias = (catRes as any).categorias ?? catRes ?? [];
+
+  const promoRes = await listPromocoes().catch(() => ({ produtos: [] as any[] }));
+  const promocoes = promoRes.produtos ?? [];
 
   const prodRes = await listProdutos().catch(() => ([] as any));
   const produtos = (prodRes as any).produtos ?? prodRes ?? [];
@@ -17,8 +21,7 @@ export default async function Home() {
 
   return (
     <main className="py-8">
-
-      {/* HERO centralizada e com largura menor */}
+      {/* HERO */}
       <div className="w-full flex justify-center mb-8">
         <div className="w-full max-w-6xl">
           <HeroSimple slides={slides} className="rounded-3xl" />
@@ -30,7 +33,23 @@ export default async function Home() {
         <CategoryBar categorias={categorias} />
       </section>
 
-      {/* Novidades centralizadas */}
+      {/* ✅ Promoções */}
+      {promocoes.length > 0 && (
+        <section className="container mx-auto px-4 py-8 text-center">
+          <h2 className="text-2xl font-semibold tracking-tight">Promoções</h2>
+          <p className="mt-2 text-gray-500">Valor inicial e valor atual com desconto</p>
+
+          <div className="mt-6 flex flex-wrap justify-center gap-5">
+            {promocoes.map((p: any) => (
+              <div key={p.id} className="w-[200px] sm:w-[220px] md:w-[240px]">
+                <ProductCardSmall p={p} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Novidades */}
       <section className="container mx-auto px-4 py-8 text-center">
         <h2 className="text-2xl font-semibold tracking-tight">Novidades</h2>
         <p className="mt-2 text-gray-500">Produtos recém-chegados</p>

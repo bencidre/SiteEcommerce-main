@@ -62,6 +62,32 @@ export async function listCategorias(): Promise<Categoria[]> {
   return normalizeArray<Categoria>(data, "categorias");
 }
 
+export async function listPromocoes() {
+  const base = process.env.NEXT_PUBLIC_FRONT_ORIGIN ?? "";
+  const res = await fetch(`${base}/api/products/on-sale`, { cache: "no-store" });
+  if (!res.ok) return { produtos: [] };
+  const json = await res.json();
+  return { produtos: json.products }; // mantém o mesmo shape que você usa na Home
+}
+
+export async function salvarPromocao(id: number, payload: {
+  emPromocao: boolean;
+  descontoPercent?: number | null;
+  promoIniciaEm?: string | null;
+  promoTerminaEm?: string | null;
+}) {
+  const res = await fetch(`/api/produtos/${id}/promocao`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const t = await res.text().catch(() => "");
+    throw new Error(t || "Falha ao salvar promoção");
+  }
+  return res.json();
+}
+
 export async function listProdutos(): Promise<Produto[]> {
   const data = await getJSON<any>("/api/produtos");
   return normalizeArray<Produto>(data, "produtos");
@@ -105,4 +131,50 @@ export async function getCategoria(
   );
 
   return { ...categoria, produtos: produtosDaCategoria };
+}
+
+/* ============================================================
+ * 🔽 PERFIL 🔽
+ * Contrato explícito para os endpoints usados no ProfileForm:
+ *   - GET  /api/site/profile
+ *   - PUT  /api/site/profile
+ * Usa getJSON + BASE (SSR/CSR) e mantém credenciais no browser.
+ * ============================================================ */
+
+export type Perfil = {
+  id?: string | number | null;
+  nome?: string | null;
+  email?: string | null;
+  cpf?: string | null;
+  celular?: string | null;
+  cep?: number | string | null;
+  endereco?: string | null;
+  numero?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+  estado?: string | null;
+};
+
+export type ProfileResponse = { user: Perfil | null };
+
+export async function getProfile(): Promise<ProfileResponse> {
+  // aceita tanto { user: {...} } quanto {...} direto
+  const data = await getJSON<any>("/api/site/profile", {
+    credentials: "include",
+  });
+  const user = normalizeObject<Perfil>(data, "user");
+  return { user };
+}
+
+export async function updateProfile(
+  payload: Partial<Perfil>
+): Promise<ProfileResponse> {
+  const data = await getJSON<any>("/api/site/profile", {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
+  });
+  const user = normalizeObject<Perfil>(data, "user");
+  return { user };
 }

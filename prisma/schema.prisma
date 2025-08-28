@@ -1,3 +1,4 @@
+// prisma/schema.prisma
 generator client {
   provider = "prisma-client-js"
 }
@@ -49,13 +50,25 @@ model FavoritoProduto {
 }
 
 model Produto {
-  id         Int     @id @default(autoincrement())
-  imagem     String?
-  nome       String? @db.VarChar(50)
-  descricao  String? @db.VarChar(100)
-  valor      Int?
-  quantidade Int?    @default(0)   // estoque com default
-  ativo      Boolean @default(true) // novo campo
+  id           Int      @id @default(autoincrement())
+  imagem       String?
+  nome         String?  @db.VarChar(50)
+  descricao    String?  @db.VarChar(100)
+  valor        Int?                     // preço "cheio" (em centavos) — mantém seu campo
+  quantidade   Int?     @default(0)     // estoque
+  ativo        Boolean  @default(true)
+
+  // === PROMOÇÃO ===
+  emPromocao       Boolean  @default(false)           @map("em_promocao")
+  descontoPercent  Int?                                 @map("desconto_percent") // 1..90 (%)
+  promoIniciaEm    DateTime?                            @map("promo_inicia_em")
+  promoTerminaEm   DateTime?                            @map("promo_termina_em")
+
+  // Índices para buscas rápidas de promoções ativas
+  @@index([emPromocao, promoIniciaEm, promoTerminaEm])
+
+  // (Opcional) índice por atualização para ordenar vitrines
+  @@index([updatedAt])
 
   categoria_id Int?
   categoria    Categoria? @relation("ProdutosDaCategoria", fields: [categoria_id], references: [id])

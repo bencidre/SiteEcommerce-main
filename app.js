@@ -29,27 +29,25 @@ app.use(logger('dev'));
 
 /* -------------------------------- CORS ------------------------------- */
 /** Aceita 1+ origens (ex.: HTTP dev, IP da LAN, etc.). Separe por vírgula na env. */
-const RAW_ORIGINS =
-  process.env.FRONT_ORIGIN ||
-  'http://localhost:3001';
+const RAW_ORIGINS = process.env.FRONT_ORIGIN || 'http://localhost:3001';
+const ALLOWED_ORIGINS = RAW_ORIGINS.split(',').map(s => s.trim()).filter(Boolean);
 
-const ALLOWED_ORIGINS = RAW_ORIGINS.split(',')
-  .map(s => s.trim())
-  .filter(Boolean);
+const corsOptions = {
+  origin(origin, cb) {
+    // requests sem Origin (SSR/fetch interno) são permitidos
+    if (!origin) return cb(null, true);
+    if (ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+    return cb(null, false);
+  },
+  credentials: true,
+  methods: ['GET','HEAD','PUT','PATCH','POST','DELETE','OPTIONS'],
+  allowedHeaders: ['Content-Type','Authorization','X-CSRF-Token','Cookie'],
+};
 
-app.use(
-  cors({
-    origin(origin, cb) {
-      // requests sem Origin (SSR/fetch interno) são permitidos
-      if (!origin) return cb(null, true);
-      if (ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
-      return cb(null, false);
-    },
-    credentials: true,
-  })
-);
-// preflight
-app.options('*', cors());
+app.use(cors(corsOptions));
+// preflight com as MESMAS opções
+app.options('*', cors(corsOptions));
+console.log('[CORS] ALLOWED_ORIGINS =', ALLOWED_ORIGINS);
 
 /* --------------------------- Body parsers ---------------------------- */
 app.use(express.json({ limit: '10mb' }));
@@ -113,7 +111,9 @@ app.use('/superadmin', superadminRouter);
 app.use('/pedidos', pedidosRouter);
 app.use('/api', apiRouter);             // ✅ monta APENAS uma vez
 app.use('/pass', passRouter);
-app.use('/api/site', require('./routes/siteUsuarios'));
+
+// ❌ Evita conflito com rotas já tratadas em /routes/api.js
+// app.use('/api/site', require('./routes/siteUsuarios'));
 
 /* ------------------------------- 404 --------------------------------- */
 // Se for API, responde JSON. Senão, renderiza view amigável.
