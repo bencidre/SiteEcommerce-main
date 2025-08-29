@@ -1,4 +1,3 @@
-// web/src/app/conta/perfil/favoritos/page.tsx
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -30,13 +29,9 @@ async function getFavoritosSSR() {
   });
 
   if (res.status === 401) {
-    // sem sessão -> manda pro login e volta pra esta página depois
     redirect(`/login?next=/conta/perfil/favoritos`);
   }
-  if (!res.ok) {
-    // qualquer outro erro, trata como vazio
-    return [] as any[];
-  }
+  if (!res.ok) return [] as any[];
 
   const data = await res.json().catch(() => ({ produtos: [] as any[] }));
   return data?.produtos ?? [];
@@ -46,8 +41,8 @@ export default async function FavoritosPage() {
   const favoritos = await getFavoritosSSR();
 
   return (
-    <section className="grid gap-4">
-      <h2 className="text-xl font-semibold">Meus Favoritos</h2>
+    <section className="grid gap-4 max-w-4xl mx-auto p-6">
+      <h2 className="text-2xl font-semibold">Meus Favoritos</h2>
 
       {favoritos.length === 0 ? (
         <p className="text-sm text-gray-600">

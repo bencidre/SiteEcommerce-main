@@ -405,18 +405,24 @@ function isPromoWindowActive(p) {
 router.get('/promocoes', async (req, res) => {
   try {
     const limit = Math.max(1, Math.min(200, parseInt(String(req.query.limit || '24'), 10) || 24));
-    const onlyActive = String(req.query.active || '0') !== '0';
+    const onlyActiveWindow = String(req.query.active || '0') !== '0';
 
     const now = new Date();
-    const where = onlyActive
+    const baseWhere = {
+      ativo: true,                 // ✅ só produtos ativos
+      quantidade: { gt: 0 },       // ✅ só com estoque
+      emPromocao: true,
+    };
+
+    const where = onlyActiveWindow
       ? {
-          emPromocao: true,
+          ...baseWhere,
           AND: [
             { OR: [{ promoIniciaEm: null }, { promoIniciaEm: { lte: now } }] },
             { OR: [{ promoTerminaEm: null }, { promoTerminaEm: { gte: now } }] },
           ],
         }
-      : { emPromocao: true };
+      : baseWhere;
 
     const rows = await prisma.produto.findMany({
       where,
@@ -463,6 +469,8 @@ router.get('/products/on-sale', async (req, res) => {
     const now = new Date();
     const rows = await prisma.produto.findMany({
       where: {
+        ativo: true,                 // ✅ só produtos ativos
+        quantidade: { gt: 0 },       // ✅ só com estoque
         emPromocao: true,
         AND: [
           { OR: [{ promoIniciaEm: null }, { promoIniciaEm: { lte: now } }] },
@@ -549,7 +557,11 @@ router.get('/favoritos', siteRequiredAuth, async (req, res) => {
     // tenta filtrar por usuario_id
     try {
       favs = await prisma.favoritoProduto.findMany({
-        where: { usuario_id: userId },
+        where: {
+          usuario_id: userId,
+          // ✅ apenas produtos ativos e com estoque
+          addfavo: { is: { ativo: true, quantidade: { gt: 0 } } },
+        },
         orderBy: { createdAt: 'desc' },
         select: {
           id_produto: true,
@@ -564,8 +576,11 @@ router.get('/favoritos', siteRequiredAuth, async (req, res) => {
         },
       });
     } catch {
-      // schema antigo: sem usuario_id -> lista TODOS os favoritos (globais)
+      // schema antigo: sem usuario_id -> lista TODOS os favoritos (globais), ainda filtrando produto ativo/estoque
       favs = await prisma.favoritoProduto.findMany({
+        where: {
+          addfavo: { is: { ativo: true, quantidade: { gt: 0 } } },
+        },
         orderBy: { id: 'desc' },
         select: {
           id_produto: true,

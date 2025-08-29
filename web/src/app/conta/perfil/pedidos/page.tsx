@@ -131,8 +131,8 @@ export default async function PedidosPage() {
   const pedidos = normalizePedidos(json);
 
   return (
-    <section className="grid gap-4">
-      <h2 className="text-xl font-semibold">Minhas Compras</h2>
+    <section className="grid gap-4 max-w-4xl mx-auto p-6">
+      <h2 className="text-2xl font-semibold">Minhas Compras</h2>
 
       {pedidos.length === 0 ? (
         <p className="text-sm text-gray-600">

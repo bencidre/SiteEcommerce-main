@@ -1,7 +1,9 @@
+// src/components/Header.tsx
 import Link from "next/link";
 import { headers } from "next/headers";
-import CartButton from "./cart-button";
-import UserMenu from "./user-menu"; // ⬅️ novo client component
+// import CartButton from "./cart-button"; // ⬅️ não precisamos mais
+import UserMenu from "./user-menu";
+import MiniCart from "./MiniCart";
 
 type Me = { id?: string; email?: string; name?: string | null; nome?: string | null; role?: string | null };
 
@@ -50,13 +52,13 @@ export default async function Header() {
           Promoções
         </Link>
 
-        <div className="ml-auto flex items-center gap-3">
-          <CartButton />
+        <div className="ml-auto flex items-center gap-3 relative z-[65]">
+          {/* MiniCart com preview ao passar o mouse */}
+          <MiniCart cartHref="/carrinho" checkoutHref="/checkout" />
 
           {me ? (
             <UserMenu
               name={me.name || me.nome || me.email || "Perfil"}
-              // caminhos do submenu
               links={[
                 { href: "/conta/perfil/dashboard", label: "Dashboard do Usuário" },
                 { href: "/conta/perfil", label: "Meus Dados" },
