@@ -8,8 +8,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/* =========================
+ * LEGADO: Carrinho (linhas)
+ * ========================= */
 model Carrinho {
-  id            Int     @id @default(autoincrement())
+  id            Int      @id @default(autoincrement())
   produto       String?
   quantidade    String?
   valor         String?
@@ -28,9 +31,12 @@ model Carrinho {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([id_usuario, numero_pedido])
+  @@index([status])
   @@map("carrinhos")
 }
 
+/* =============== */
 model Categoria {
   id     Int     @id @default(autoincrement())
   nome   String? @db.VarChar(100)
@@ -41,43 +47,54 @@ model Categoria {
   @@map("categorias")
 }
 
+/* ==========================================
+ * FAVORITOS (por usuário autenticado)
+ * ========================================== */
 model FavoritoProduto {
-  id         Int     @id @default(autoincrement())
-  id_produto Int
-  addfavo    Produto @relation("ProdutoFavorito", fields: [id_produto], references: [id])
+  id          Int          @id @default(autoincrement())
+  usuario_id  String
+  id_produto  Int
+  createdAt   DateTime     @default(now())
 
+  usuario UsuarioComum     @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  addfavo Produto          @relation("ProdutoFavorito", fields: [id_produto], references: [id], onDelete: Cascade)
+
+  @@unique([usuario_id, id_produto])
+  @@index([usuario_id])
+  @@index([id_produto])
   @@map("produto_favoritos")
 }
 
+/* ========== */
 model Produto {
   id           Int      @id @default(autoincrement())
   imagem       String?
   nome         String?  @db.VarChar(50)
   descricao    String?  @db.VarChar(100)
-  valor        Int?                     // preço "cheio" (em centavos) — mantém seu campo
-  quantidade   Int?     @default(0)     // estoque
+  valor        Int?                     // preço cheio em centavos
+  quantidade   Int?     @default(0)
   ativo        Boolean  @default(true)
 
   // === PROMOÇÃO ===
-  emPromocao       Boolean  @default(false)           @map("em_promocao")
-  descontoPercent  Int?                                 @map("desconto_percent") // 1..90 (%)
-  promoIniciaEm    DateTime?                            @map("promo_inicia_em")
-  promoTerminaEm   DateTime?                            @map("promo_termina_em")
+  emPromocao      Boolean   @default(false) @map("em_promocao")
+  descontoPercent Int?                       @map("desconto_percent")
+  promoIniciaEm   DateTime?                  @map("promo_inicia_em")
+  promoTerminaEm  DateTime?                  @map("promo_termina_em")
 
-  // Índices para buscas rápidas de promoções ativas
   @@index([emPromocao, promoIniciaEm, promoTerminaEm])
-
-  // (Opcional) índice por atualização para ordenar vitrines
   @@index([updatedAt])
 
   categoria_id Int?
   categoria    Categoria? @relation("ProdutosDaCategoria", fields: [categoria_id], references: [id])
 
   usuario_id String?
-  usuarios   Usuario? @relation("ProdutoUsuario", fields: [usuario_id], references: [id])
+  usuarios   Usuario?     @relation("ProdutoUsuario", fields: [usuario_id], references: [id])
 
   addcarrinho Carrinho[]        @relation("CarrinhoProduto")
   favo        FavoritoProduto[] @relation("ProdutoFavorito")
+
+  // se usar pedidos normalizados
+  itens PedidoItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -85,6 +102,7 @@ model Produto {
   @@map("produtos")
 }
 
+/* ========= */
 model Usuario {
   id           String  @id @default(uuid())
   nome         String? @db.VarChar(200)
@@ -116,9 +134,52 @@ model UsuarioComum {
   cpf      String?
 
   carrinhos Carrinho[]
+  favoritos FavoritoProduto[]
+  pedidos   Pedido[]        // se usar os modelos abaixo
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("usuarioscomuns")
+}
+
+/* =======================================================
+ * OPCIONAL (recomendado) – histórico normalizado de compras
+ * ======================================================= */
+model Pedido {
+  id            Int          @id @default(autoincrement())
+  usuario_id    String
+  status        String?
+  payment       Int?
+  merchantOrder Int?
+  id_pagamento  String?
+  numero        String?
+  total         Int?
+
+  usuario   UsuarioComum   @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  itens     PedidoItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([usuario_id])
+  @@map("pedidos")
+}
+
+model PedidoItem {
+  id           Int      @id @default(autoincrement())
+  pedido_id    Int
+  produto_id   Int
+  quantidade   Int      @default(1)
+  valor_unit   Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  pedido  Pedido  @relation(fields: [pedido_id], references: [id], onDelete: Cascade)
+  produto Produto @relation(fields: [produto_id], references: [id])
+
+  @@unique([pedido_id, produto_id]) // opcional
+  @@index([pedido_id])
+  @@index([produto_id])
+  @@map("pedido_items")
 }

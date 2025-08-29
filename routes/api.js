@@ -38,6 +38,16 @@ function siteRequiredAuth(req, res, next) {
   next();
 }
 
+// id do usuário (site) a partir da sessão
+function getSiteUserId(req) {
+  const raw =
+    req.session?.siteUser ||
+    req.session?.usuarioLogado ||
+    req.session?.usuario ||
+    req.user;
+  return raw ? String(raw.id || '') : '';
+}
+
 function onlyDigits(s) {
   return String(s || '').replace(/\D/g, '');
 }
@@ -165,6 +175,7 @@ router.post('/auth/login', ensureCsrf, async (req, res) => {
   }
 });
 
+// compat: POST /api/login sem CSRF (caso alguma tela antigo use)
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body || {};
@@ -299,7 +310,7 @@ router.put('/site/profile', siteRequiredAuth, async (req, res) => {
       return res.status(400).json({ error: 'CPF inválido.' });
     }
 
-    // 🔧 CEP: aceita parcial. Se tiver 8 dígitos, salva; caso contrário salva null.
+    // CEP parcial: salva null se não tiver 8 dígitos
     let cepDigits = '';
     if (cep !== undefined) {
       cepDigits = onlyDigits(cep);
@@ -371,6 +382,503 @@ router.put('/site/profile', siteRequiredAuth, async (req, res) => {
     }
     console.error('PUT /api/site/profile ->', e);
     res.status(500).json({ error: 'Falha ao atualizar perfil' });
+  }
+});
+
+/* =========================
+ * PROMOÇÕES (API nova)
+ * ========================= */
+
+function computeDiscounted(baseCents, pct, isActive) {
+  if (!baseCents || !pct || !isActive) return baseCents || 0;
+  const final = Math.round((Number(baseCents) * (100 - Number(pct))) / 100);
+  return final < 0 ? 0 : final;
+}
+function isPromoWindowActive(p) {
+  const now = new Date();
+  const startOk = !p.promoIniciaEm || p.promoIniciaEm <= now;
+  const endOk = !p.promoTerminaEm || p.promoTerminaEm >= now;
+  return !!p.emPromocao && startOk && endOk;
+}
+
+// GET /api/promocoes?active=1&limit=24
+router.get('/promocoes', async (req, res) => {
+  try {
+    const limit = Math.max(1, Math.min(200, parseInt(String(req.query.limit || '24'), 10) || 24));
+    const onlyActive = String(req.query.active || '0') !== '0';
+
+    const now = new Date();
+    const where = onlyActive
+      ? {
+          emPromocao: true,
+          AND: [
+            { OR: [{ promoIniciaEm: null }, { promoIniciaEm: { lte: now } }] },
+            { OR: [{ promoTerminaEm: null }, { promoTerminaEm: { gte: now } }] },
+          ],
+        }
+      : { emPromocao: true };
+
+    const rows = await prisma.produto.findMany({
+      where,
+      take: limit,
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true, nome: true, descricao: true, imagem: true,
+        valor: true, emPromocao: true, descontoPercent: true,
+        promoIniciaEm: true, promoTerminaEm: true,
+        categoria: { select: { id: true, nome: true } },
+      },
+    });
+
+    const produtos = rows.map((p) => {
+      const active = isPromoWindowActive(p);
+      const priceOriginalCents = p.valor || 0;
+      const priceFinalCents = computeDiscounted(priceOriginalCents, p.descontoPercent || 0, active);
+      return {
+        id: p.id,
+        nome: p.nome,
+        descricao: p.descricao,
+        imagem: p.imagem,
+        valor: priceFinalCents,
+        valorOriginal: priceOriginalCents,
+        descontoPercent: p.descontoPercent || 0,
+        emPromocao: active,
+        promoIniciaEm: p.promoIniciaEm,
+        promoTerminaEm: p.promoTerminaEm,
+        categoria: p.categoria,
+      };
+    });
+
+    res.json({ produtos });
+  } catch (e) {
+    console.error('GET /api/promocoes ->', e);
+    res.status(500).json({ error: 'Falha ao buscar promoções' });
+  }
+});
+
+// Mirror usado pela Home: GET /api/products/on-sale
+router.get('/products/on-sale', async (req, res) => {
+  try {
+    const limit = Math.max(1, Math.min(200, parseInt(String(req.query.limit || '24'), 10) || 24));
+    const now = new Date();
+    const rows = await prisma.produto.findMany({
+      where: {
+        emPromocao: true,
+        AND: [
+          { OR: [{ promoIniciaEm: null }, { promoIniciaEm: { lte: now } }] },
+          { OR: [{ promoTerminaEm: null }, { promoTerminaEm: { gte: now } }] },
+        ],
+      },
+      take: limit,
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true, nome: true, descricao: true, imagem: true,
+        valor: true, emPromocao: true, descontoPercent: true,
+        promoIniciaEm: true, promoTerminaEm: true,
+        categoria: { select: { id: true, nome: true } },
+      },
+    });
+
+    const products = rows.map((p) => {
+      const active = isPromoWindowActive(p);
+      const priceOriginalCents = p.valor || 0;
+      const priceFinalCents = computeDiscounted(priceOriginalCents, p.descontoPercent || 0, active);
+      return {
+        id: p.id,
+        nome: p.nome,
+        descricao: p.descricao,
+        imagem: p.imagem,
+        valor: priceFinalCents,
+        valorOriginal: priceOriginalCents,
+        descontoPercent: p.descontoPercent || 0,
+        emPromocao: active,
+        promoIniciaEm: p.promoIniciaEm,
+        promoTerminaEm: p.promoTerminaEm,
+        categoria: p.categoria,
+      };
+    });
+
+    res.json({ products });
+  } catch (e) {
+    console.error('GET /api/products/on-sale ->', e);
+    res.status(500).json({ error: 'Falha ao buscar promoções' });
+  }
+});
+
+/* =========================
+ * FAVORITOS (usuário logado)
+ * ========================= */
+
+// helper: tenta detectar se o modelo tem usuario_id; se não tiver, faz fallback para "global"
+async function favoritoFindUnique(userId, idProduto) {
+  try {
+    return await prisma.favoritoProduto.findUnique({
+      where: { usuario_id_id_produto: { usuario_id: userId, id_produto: idProduto } },
+      select: { id: true },
+    });
+  } catch {
+    return null;
+  }
+}
+async function favoritoFindByUserOrGlobal(userId, idProduto) {
+  // 1) tenta (usuario_id, id_produto)
+  try {
+    return await prisma.favoritoProduto.findFirst({
+      where: { usuario_id: userId, id_produto: idProduto },
+      select: { id: true },
+    });
+  } catch {
+    // 2) fallback: sem usuario_id (schema antigo) => global por produto
+    try {
+      return await prisma.favoritoProduto.findFirst({
+        where: { id_produto: idProduto },
+        select: { id: true },
+      });
+    } catch {
+      return null;
+    }
+  }
+}
+
+// GET /api/favoritos -> { produtos: [...] }
+router.get('/favoritos', siteRequiredAuth, async (req, res) => {
+  try {
+    const userId = getSiteUserId(req);
+    let favs;
+
+    // tenta filtrar por usuario_id
+    try {
+      favs = await prisma.favoritoProduto.findMany({
+        where: { usuario_id: userId },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id_produto: true,
+          addfavo: {
+            select: {
+              id: true, nome: true, descricao: true, imagem: true,
+              valor: true, emPromocao: true, descontoPercent: true,
+              promoIniciaEm: true, promoTerminaEm: true,
+              categoria: { select: { id: true, nome: true } },
+            },
+          },
+        },
+      });
+    } catch {
+      // schema antigo: sem usuario_id -> lista TODOS os favoritos (globais)
+      favs = await prisma.favoritoProduto.findMany({
+        orderBy: { id: 'desc' },
+        select: {
+          id_produto: true,
+          addfavo: {
+            select: {
+              id: true, nome: true, descricao: true, imagem: true,
+              valor: true, emPromocao: true, descontoPercent: true,
+              promoIniciaEm: true, promoTerminaEm: true,
+              categoria: { select: { id: true, nome: true } },
+            },
+          },
+        },
+      });
+    }
+
+    const produtos = (favs || [])
+      .map(({ addfavo }) => {
+        if (!addfavo) return null;
+        const active = isPromoWindowActive(addfavo);
+        const original = addfavo.valor || 0;
+        const final = computeDiscounted(original, addfavo.descontoPercent || 0, active);
+        return {
+          id: addfavo.id,
+          nome: addfavo.nome,
+          descricao: addfavo.descricao,
+          imagem: addfavo.imagem,
+          valor: final,
+          valorOriginal: original,
+          descontoPercent: addfavo.descontoPercent || 0,
+          emPromocao: active,
+          categoria: addfavo.categoria,
+        };
+      })
+      .filter(Boolean);
+
+    res.json({ produtos });
+  } catch (e) {
+    console.error('GET /api/favoritos ->', e);
+    res.status(500).json({ error: 'Falha ao buscar favoritos' });
+  }
+});
+
+// POST /api/favoritos/:idProduto -> adiciona (idempotente)
+router.post('/favoritos/:idProduto', siteRequiredAuth, async (req, res) => {
+  try {
+    const userId = getSiteUserId(req);
+    const idProduto = parseInt(req.params.idProduto, 10);
+    if (!Number.isFinite(idProduto)) return res.status(400).json({ error: 'Produto inválido' });
+
+    // 1) tenta upsert pelo índice composto (schema novo)
+    try {
+      await prisma.favoritoProduto.upsert({
+        where: { usuario_id_id_produto: { usuario_id: userId, id_produto: idProduto } },
+        create: { usuario_id: userId, id_produto: idProduto },
+        update: {},
+      });
+      return res.json({ ok: true });
+    } catch {
+      // 2) fallback: checa existência e cria
+      const exists = await favoritoFindByUserOrGlobal(userId, idProduto);
+      if (!exists) {
+        try {
+          // tenta criar com usuario_id
+          await prisma.favoritoProduto.create({ data: { usuario_id: userId, id_produto: idProduto } });
+        } catch {
+          // cria sem usuario_id (global)
+          await prisma.favoritoProduto.create({ data: { id_produto: idProduto } });
+        }
+      }
+      return res.json({ ok: true });
+    }
+  } catch (e) {
+    console.error('POST /api/favoritos/:idProduto ->', e);
+    res.status(500).json({ error: 'Falha ao favoritar' });
+  }
+});
+
+// DELETE /api/favoritos/:idProduto -> remove
+router.delete('/favoritos/:idProduto', siteRequiredAuth, async (req, res) => {
+  try {
+    const userId = getSiteUserId(req);
+    const idProduto = parseInt(req.params.idProduto, 10);
+    if (!Number.isFinite(idProduto)) return res.status(400).json({ error: 'Produto inválido' });
+
+    // 1) tenta apagar pelo índice composto (schema novo)
+    try {
+      await prisma.favoritoProduto.delete({
+        where: { usuario_id_id_produto: { usuario_id: userId, id_produto: idProduto } },
+      });
+      return res.json({ ok: true });
+    } catch {
+      // 2) fallback: busca e apaga o primeiro encontrado
+      try {
+        const row = await favoritoFindByUserOrGlobal(userId, idProduto);
+        if (row?.id) {
+          await prisma.favoritoProduto.delete({ where: { id: row.id } });
+        } else {
+          // nada para deletar
+        }
+      } catch { /* ignora */ }
+      return res.json({ ok: true });
+    }
+  } catch (e) {
+    console.error('DELETE /api/favoritos/:idProduto ->', e);
+    res.status(500).json({ error: 'Falha ao remover favorito' });
+  }
+});
+
+// GET /api/favoritos/check/:idProduto -> { favorite: boolean }
+router.get('/favoritos/check/:idProduto', siteRequiredAuth, async (req, res) => {
+  try {
+    const userId = getSiteUserId(req);
+    const idProduto = parseInt(req.params.idProduto, 10);
+    if (!Number.isFinite(idProduto)) return res.status(400).json({ error: 'Produto inválido' });
+
+    // 1) tenta unique composto
+    let f = await favoritoFindUnique(userId, idProduto);
+    if (!f) {
+      // 2) tenta (usuario_id, id_produto) ou fallback global
+      f = await favoritoFindByUserOrGlobal(userId, idProduto);
+    }
+
+    res.json({ favorite: !!f });
+  } catch (e) {
+    console.error('GET /api/favoritos/check/:idProduto ->', e);
+    res.status(500).json({ error: 'Falha ao checar favorito' });
+  }
+});
+
+/* ===========================================
+ * HISTÓRICO DE COMPRAS + RECOMPRA (perfil)
+ * =========================================== */
+
+// GET /api/site/orders
+router.get('/site/orders', siteRequiredAuth, async (req, res) => {
+  const userId = getSiteUserId(req);
+  try {
+    // caminho "novo": Pedido/PedidoItem (se existir no schema)
+    try {
+      const pedidos = await prisma.pedido.findMany({
+        where: { usuario_id: userId },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          itens: {
+            include: { produto: { select: { id: true, nome: true, imagem: true, valor: true } } },
+          },
+        },
+      });
+      const orders = pedidos.map((p) => ({
+        id: p.id,
+        numero: p.numero || String(p.id),
+        status: p.status || null,
+        total: p.total ?? p.itens.reduce((acc, it) => acc + (it.valor_unit * it.quantidade), 0),
+        createdAt: p.createdAt,
+        items: p.itens.map((it) => ({
+          produtoId: it.produto_id,
+          nome: it.produto?.nome,
+          imagem: it.produto?.imagem,
+          valorUnit: it.valor_unit,
+          quantidade: it.quantidade,
+        })),
+      }));
+      return res.json({ orders });
+    } catch {
+      // cai no fallback
+    }
+
+    // Fallback: agrupa carrinhos por numero_pedido
+    const rows = await prisma.carrinho.findMany({
+      where: { id_usuario: userId, numero_pedido: { not: null } },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+
+    const groups = new Map();
+    for (const r of rows) {
+      const num = r.numero_pedido || 'S/N';
+      if (!groups.has(num)) groups.set(num, []);
+      groups.get(num).push(r);
+    }
+
+    const orders = [];
+    for (const [numero, items] of groups.entries()) {
+      const createdAt = items[0]?.createdAt || new Date();
+      const status = items[0]?.status || null;
+      const total = items.reduce((acc, it) => acc + (parseInt(it.total || '0', 10) || 0), 0);
+      orders.push({
+        id: numero,
+        numero,
+        status,
+        total,
+        createdAt,
+        items: items.map((it) => ({
+          produtoId: it.id_produto || null,
+          nome: it.produto || null,
+          imagem: null,
+          valorUnit: parseInt(it.valor || '0', 10) || 0,
+          quantidade: parseInt(it.quantidade || '1', 10) || 1,
+        })),
+      });
+    }
+
+    res.json({ orders });
+  } catch (e) {
+    console.error('GET /api/site/orders ->', e);
+    res.status(500).json({ error: 'Falha ao buscar pedidos' });
+  }
+});
+
+// GET /api/site/orders/:id
+router.get('/site/orders/:id', siteRequiredAuth, async (req, res) => {
+  const userId = getSiteUserId(req);
+  const id = req.params.id;
+  try {
+    // novo
+    try {
+      const pid = parseInt(id, 10);
+      if (Number.isFinite(pid)) {
+        const p = await prisma.pedido.findFirst({
+          where: { id: pid, usuario_id: userId },
+          include: { itens: { include: { produto: true } } },
+        });
+        if (p) {
+          return res.json({
+            order: {
+              id: p.id,
+              numero: p.numero || String(p.id),
+              status: p.status || null,
+              total: p.total ?? p.itens.reduce((acc, it) => acc + (it.valor_unit * it.quantidade), 0),
+              createdAt: p.createdAt,
+              items: p.itens.map((it) => ({
+                produtoId: it.produto_id,
+                nome: it.produto?.nome,
+                imagem: it.produto?.imagem,
+                valorUnit: it.valor_unit,
+                quantidade: it.quantidade,
+              })),
+            },
+          });
+        }
+      }
+    } catch {}
+
+    // fallback (Carrinho por numero_pedido)
+    const items = await prisma.carrinho.findMany({
+      where: { id_usuario: userId, numero_pedido: id },
+      orderBy: [{ createdAt: 'asc' }],
+    });
+    if (!items.length) return res.status(404).json({ error: 'Pedido não encontrado' });
+
+    const order = {
+      id,
+      numero: id,
+      status: items[0]?.status || null,
+      total: items.reduce((acc, it) => acc + (parseInt(it.total || '0', 10) || 0), 0),
+      createdAt: items[0]?.createdAt || new Date(),
+      items: items.map((it) => ({
+        produtoId: it.id_produto || null,
+        nome: it.produto || null,
+        imagem: null,
+        valorUnit: parseInt(it.valor || '0', 10) || 0,
+        quantidade: parseInt(it.quantidade || '1', 10) || 1,
+      })),
+    };
+    res.json({ order });
+  } catch (e) {
+    console.error('GET /api/site/orders/:id ->', e);
+    res.status(500).json({ error: 'Falha ao buscar pedido' });
+  }
+});
+
+// POST /api/site/orders/:id/rebuy -> retorna itens para o front re-adicionar ao carrinho local
+router.post('/site/orders/:id/rebuy', siteRequiredAuth, async (req, res) => {
+  const userId = getSiteUserId(req);
+  const id = req.params.id;
+  try {
+    // novo
+    try {
+      const pid = parseInt(id, 10);
+      if (Number.isFinite(pid)) {
+        const p = await prisma.pedido.findFirst({
+          where: { id: pid, usuario_id: userId },
+          include: { itens: { include: { produto: true } } },
+        });
+        if (p) {
+          const items = p.itens.map((it) => ({
+            id: it.produto_id,
+            nome: it.produto?.nome,
+            imagem: it.produto?.imagem,
+            valor: it.valor_unit,
+            quantidade: it.quantidade,
+          }));
+          return res.json({ items });
+        }
+      }
+    } catch {}
+
+    // fallback (Carrinho)
+    const itemsRows = await prisma.carrinho.findMany({
+      where: { id_usuario: userId, numero_pedido: id },
+    });
+    if (!itemsRows.length) return res.status(404).json({ error: 'Pedido não encontrado' });
+
+    const items = itemsRows.map((it) => ({
+      id: it.id_produto,
+      nome: it.produto,
+      imagem: null,
+      valor: parseInt(it.valor || '0', 10) || 0,
+      quantidade: parseInt(it.quantidade || '1', 10) || 1,
+    }));
+    res.json({ items });
+  } catch (e) {
+    console.error('POST /api/site/orders/:id/rebuy ->', e);
+    res.status(500).json({ error: 'Falha ao preparar recompra' });
   }
 });
 

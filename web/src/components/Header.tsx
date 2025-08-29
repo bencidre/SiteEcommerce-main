@@ -1,8 +1,7 @@
-// src/components/Header.tsx
 import Link from "next/link";
 import { headers } from "next/headers";
 import CartButton from "./cart-button";
-import LogoutButton from "./Logout-button"; // ✅ mesmo diretório
+import UserMenu from "./user-menu"; // ⬅️ novo client component
 
 type Me = { id?: string; email?: string; name?: string | null; nome?: string | null; role?: string | null };
 
@@ -40,7 +39,7 @@ export default async function Header() {
   const me = await getMe();
 
   return (
-    <header className="border-b bg-white">
+    <header className="sticky top-0 z-50 border-b bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/75">
       <nav className="mx-auto max-w-6xl px-4 h-14 flex items-center gap-4">
         <Link href="/" className="font-semibold">Minha Loja</Link>
 
@@ -55,18 +54,16 @@ export default async function Header() {
           <CartButton />
 
           {me ? (
-            <>
-              <span className="text-sm text-gray-600">
-                Olá, {me.name || me.nome || me.email}
-              </span>
-              <Link
-                href="/conta/perfil"
-                className="rounded-xl bg-black text-white px-3 py-1.5 text-sm"
-              >
-                Perfil
-              </Link>
-              <LogoutButton />
-            </>
+            <UserMenu
+              name={me.name || me.nome || me.email || "Perfil"}
+              // caminhos do submenu
+              links={[
+                { href: "/conta/perfil/dashboard", label: "Dashboard do Usuário" },
+                { href: "/conta/perfil", label: "Meus Dados" },
+                { href: "/conta/perfil/favoritos", label: "Meus favoritos" },
+                { href: "/conta/perfil/pedidos", label: "Minhas compras" },
+              ]}
+            />
           ) : (
             <Link
               href="/login"

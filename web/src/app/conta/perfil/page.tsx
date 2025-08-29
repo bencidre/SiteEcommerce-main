@@ -1,9 +1,11 @@
-// src/app/conta/perfil/page.tsx
+// web/src/app/conta/perfil/page.tsx
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import ProfileForm from "./profile-form";
 
-/** Usa os headers para montar a URL base correta (dev/prod, proxy etc) */
+export const dynamic = "force-dynamic";
+
+/** Monta a URL base respeitando proxy/dev/prod */
 function baseUrlFrom(h: Headers) {
   const proto =
     h.get("x-forwarded-proto") ??
@@ -16,7 +18,6 @@ function baseUrlFrom(h: Headers) {
 }
 
 async function getProfile() {
-  // Atenção: em seu projeto você já utilizou await headers(), mantendo o padrão aqui
   const h = await headers();
   const base = baseUrlFrom(h);
   const cookieHeader = h.get("cookie") || "";
@@ -28,11 +29,9 @@ async function getProfile() {
   });
 
   if (res.status === 401) {
-    // não logado -> manda para login com retorno
     redirect(`/login?next=/conta/perfil`);
   }
   if (!res.ok) {
-    // qualquer outro erro -> trata como não logado
     redirect(`/login?next=/conta/perfil`);
   }
 
@@ -42,16 +41,12 @@ async function getProfile() {
 
 export default async function PerfilPage() {
   const user = await getProfile();
-
-  // fallback extra de segurança
-  if (!user) {
-    redirect(`/login?next=/conta/perfil`);
-  }
+  if (!user) redirect(`/login?next=/conta/perfil`);
 
   return (
-    <main className="max-w-3xl mx-auto p-6">
+    <section className="max-w-3xl mx-auto p-6">
       <h1 className="text-2xl font-semibold mb-6">Meu perfil</h1>
       <ProfileForm initial={user} />
-    </main>
+    </section>
   );
 }

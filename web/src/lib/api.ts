@@ -95,6 +95,36 @@ export async function listPromocoes(limit = 24) {
   }
 }
 
+/* FAVORITOS */
+export async function listFavoritos() {
+  const res = await fetch("/api/favoritos", { cache: "no-store", credentials: "include" });
+  if (!res.ok) return { produtos: [], favoritos: [] };
+  return res.json();
+}
+export async function addFavorito(produtoId: number) {
+  const res = await fetch(`/api/favoritos/${produtoId}`, { method: "POST", credentials: "include" });
+  if (!res.ok) throw new Error("Falha ao favoritar");
+  return res.json();
+}
+export async function removeFavorito(produtoId: number) {
+  const res = await fetch(`/api/favoritos/${produtoId}`, { method: "DELETE", credentials: "include" });
+  if (!res.ok) throw new Error("Falha ao desfavoritar");
+  return res.json();
+}
+
+/* COMPRAS */
+export async function listMinhasCompras() {
+  const res = await fetch("/api/me/pedidos", { cache: "no-store", credentials: "include" });
+  if (!res.ok) return { pedidos: [] };
+  return res.json();
+}
+export async function recomprarPedido(pedidoId: number) {
+  const res = await fetch(`/api/me/pedidos/${pedidoId}/recomprar`, { method: "POST", credentials: "include" });
+  if (!res.ok) throw new Error("Não foi possível recomprar");
+  return res.json(); // { items: [{id,nome,imagem,valor(qtd em centavos),qtd}] }
+}
+
+
 
 export async function salvarPromocao(id: number, payload: {
   emPromocao: boolean;
