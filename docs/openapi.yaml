@@ -1,0 +1,513 @@
+openapi: 3.0.3
+info:
+  title: Ecommerce API
+  version: "1.0.0"
+  description: |
+    API do Ecommerce (Express + Prisma).
+    - Sessão via cookie (`connect.sid`)
+    - Fluxo de login com CSRF (`/api/auth/csrf` + header `X-CSRF-Token`)
+
+servers:
+  - url: http://localhost:3000
+
+tags:
+  - name: Auth
+  - name: Perfil
+  - name: Produtos
+  - name: Categorias
+  - name: CEP
+  - name: Promo
+  - name: Health
+
+paths:
+  /api/_health:
+    get:
+      tags: [Health]
+      summary: Healthcheck
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+
+  /api/auth/csrf:
+    get:
+      tags: [Auth]
+      summary: Gera token CSRF
+      responses:
+        "200":
+          description: Token gerado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  csrfToken:
+                    type: string
+                    example: 7ad5ee0ef2f04a5682d2b2a2f6f3c2d1
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Criar conta e autenticar
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                nome:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Registrado e logado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthOk'
+        "409":
+          description: E-mail já em uso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login do usuário
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Logado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthOk'
+        "401":
+          description: Credenciais inválidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Usuário autenticado (sessão)
+      responses:
+        "200":
+          description: Usuário da sessão
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/UserSession'
+        "401":
+          description: Não autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/site/profile:
+    get:
+      tags: [Perfil]
+      summary: Obter perfil do usuário
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Perfil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/Profile'
+        "401":
+          description: Não autenticado
+    put:
+      tags: [Perfil]
+      summary: Atualizar perfil do usuário
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ProfileUpdate'
+      responses:
+        "200":
+          description: Perfil atualizado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/Profile'
+        "400":
+          description: Validação falhou
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "409":
+          description: E-mail já em uso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        "401":
+          description: Não autenticado
+
+  /api/produtos:
+    get:
+      tags: [Produtos]
+      summary: Listar produtos
+      responses:
+        "200":
+          description: Lista de produtos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  produtos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Produto'
+
+  /api/produtos/{id}:
+    get:
+      tags: [Produtos]
+      summary: Detalhe do produto
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        "200":
+          description: Produto
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Produto'
+        "404":
+          description: Não encontrado
+
+  /api/cep:
+    get:
+      tags: [CEP]
+      summary: Consulta de CEP (ViaCEP proxy)
+      parameters:
+        - in: query
+          name: cep
+          required: true
+          schema:
+            type: string
+          description: CEP somente dígitos (8)
+      responses:
+        "200":
+          description: Dados do CEP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CepResponse'
+        "400":
+          description: CEP inválido
+
+  /api/categorias:
+    get:
+      tags: [Categorias]
+      summary: Listar categorias
+      responses:
+        "200":
+          description: Categorias
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categorias:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Categoria'
+
+  /api/categorias/{id}:
+    get:
+      tags: [Categorias]
+      summary: Detalhe da categoria
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        "200":
+          description: Categoria
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Categoria'
+        "404":
+          description: Não encontrada
+
+  /api/promocoes:
+    get:
+      tags: [Promo]
+      summary: Lista de promoções ativas (ou todas com active=0)
+      parameters:
+        - in: query
+          name: active
+          schema: { type: string, enum: ["0","1"], default: "1" }
+          description: "1 = apenas ativas (padrão); 0 = todas"
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 50, default: 12 }
+        - in: query
+          name: skip
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: order
+          schema: { type: string, enum: ["discount","recent","id"], default: "discount" }
+      responses:
+        "200":
+          description: Lista de promoções
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PromoListItem'
+                  skip: { type: integer }
+                  limit: { type: integer }
+                  count: { type: integer }
+
+  /api/produtos/{id}/promocao:
+    get:
+      tags: [Promo]
+      summary: Estado de promoção do produto
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        "200":
+          description: Estado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoState'
+        "404":
+          description: Produto não encontrado
+    patch:
+      tags: [Promo]
+      summary: Atualiza promoção do produto
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoUpdate'
+      responses:
+        "200":
+          description: Atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoState'
+        "400":
+          description: Nada para atualizar / inválido
+        "404":
+          description: Produto não encontrado
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: connect.sid
+
+  parameters:
+    CsrfHeader:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema:
+        type: string
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Mensagem de erro
+
+    AuthOk:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        user:
+          $ref: '#/components/schemas/UserSession'
+
+    UserSession:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        name: { type: string, nullable: true }
+        role: { type: string, example: customer }
+
+    Profile:
+      type: object
+      properties:
+        id: { type: string }
+        nome: { type: string, nullable: true }
+        email: { type: string, format: email, nullable: true }
+        cpf: { type: string, nullable: true }
+        celular: { type: string, nullable: true }
+        cep: { type: integer, nullable: true }
+        endereco: { type: string, nullable: true }
+        numero: { type: string, nullable: true }
+        bairro: { type: string, nullable: true }
+        cidade: { type: string, nullable: true }
+        estado: { type: string, nullable: true }
+
+    ProfileUpdate:
+      type: object
+      properties:
+        nome: { type: string }
+        email: { type: string, format: email }
+        cpf: { type: string }
+        celular: { type: string }
+        cep: { type: string, description: "8 dígitos (com ou sem máscara)" }
+        endereco: { type: string }
+        numero: { type: string }
+        bairro: { type: string }
+        cidade: { type: string }
+        estado: { type: string, maxLength: 2 }
+        senha: { type: string, description: "opcional, >= 6 chars" }
+        senha2: { type: string, description: "confirmação" }
+
+    Produto:
+      type: object
+      properties:
+        id: { type: integer }
+        nome: { type: string, nullable: true }
+        descricao: { type: string, nullable: true }
+        imagem: { type: string, nullable: true }
+        valor: { type: integer, nullable: true }
+        quantidade: { type: integer, nullable: true }
+        ativo: { type: boolean, example: true }
+        categoria_id: { type: integer, nullable: true }
+
+    Categoria:
+      type: object
+      properties:
+        id: { type: integer }
+        nome: { type: string, nullable: true }
+        imagem: { type: string, nullable: true }
+
+    CepResponse:
+      type: object
+      description: "Formato compatível com ViaCEP"
+      properties:
+        cep: { type: string, example: "01001-000" }
+        logradouro: { type: string, example: "Praça da Sé" }
+        complemento: { type: string }
+        bairro: { type: string, example: "Sé" }
+        localidade: { type: string, example: "São Paulo" }
+        uf: { type: string, example: "SP" }
+        ibge: { type: string }
+        gia: { type: string }
+        ddd: { type: string, example: "11" }
+        siafi: { type: string }
+
+    PromoState:
+      type: object
+      properties:
+        id: { type: integer }
+        emPromocao: { type: boolean }
+        descontoPercent: { type: integer, nullable: true, example: 15 }
+        promoIniciaEm: { type: string, format: date-time, nullable: true }
+        promoTerminaEm: { type: string, format: date-time, nullable: true }
+
+    PromoUpdate:
+      type: object
+      properties:
+        emPromocao: { type: boolean, description: "true liga / false desliga" }
+        descontoPercent: { type: integer, minimum: 1, maximum: 90 }
+        promoIniciaEm: { type: string, format: date-time, nullable: true }
+        promoTerminaEm: { type: string, format: date-time, nullable: true }
+
+    PromoListItem:
+      type: object
+      properties:
+        id: { type: integer }
+        nome: { type: string }
+        imagem: { type: string, nullable: true }
+        valorCentavos: { type: integer, example: 25990 }
+        emPromocao: { type: boolean }
+        descontoPercent: { type: integer, nullable: true }
+        precoPromocionalCentavos: { type: integer, example: 19990 }
+        promoIniciaEm: { type: string, format: date-time, nullable: true }
+        promoTerminaEm: { type: string, format: date-time, nullable: true }

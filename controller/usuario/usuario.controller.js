@@ -1,34 +1,37 @@
 // controller/usuario/usuario.controller.js
-const { prisma } = require('../../lib/prisma'); // <- use o client
-const bcrypt = require('bcrypt');
+const prisma = require('../../lib/prisma'); // ✅ importa o singleton diretamente
+const bcrypt = require('bcryptjs');         // ✅ padroniza para bcryptjs (igual ao restante do projeto)
 
 module.exports = {
-  // HOME
-  index: async (req, res) => {
+  /* ------------------------------- HOME -------------------------------- */
+  async index(req, res) {
     try {
-      const [produtos, categoria] = await Promise.all([
+      const [produtos, categorias] = await Promise.all([
         prisma.produto.findMany({
           include: { categoria: true },
           orderBy: { createdAt: 'desc' },
-        }).catch(() => []),
+        }),
         prisma.categoria.findMany({
           orderBy: { nome: 'asc' },
-        }).catch(() => []),
+        }),
       ]);
 
       return res.render('index', {
         produtos: Array.isArray(produtos) ? produtos : [],
-        categoria: Array.isArray(categoria) ? categoria : [],
+        categoria: Array.isArray(categorias) ? categorias : [],
       });
     } catch (err) {
       console.error('[usuario.index]', err);
+      // Evita quebrar a home: renderiza com arrays vazios
       return res.status(500).render('index', { produtos: [], categoria: [] });
     }
   },
-  // DASH ADMIN (usuário comum logado)
-  admin: async (req, res, next) => {
+
+  /* --------------------- DASH ADMIN (usuário comum logado) -------------- */
+  async admin(req, res, next) {
     try {
       const idUsuario =
+        req.session?.siteUser?.id ||
         req.session?.usuarioLogado?.id ||
         req.session?.usuario?.id ||
         null;
@@ -39,7 +42,7 @@ module.exports = {
 
       return res.render('usuariocomum/admin-comprador', {
         usuario: idUsuario,
-        administrador
+        administrador,
       });
     } catch (err) {
       console.error('[usuario.admin]', err);
@@ -47,14 +50,18 @@ module.exports = {
     }
   },
 
-  editUsuarioGet: async (req, res, next) => {
+  /* ------------------------- FORM EDITAR (GET) -------------------------- */
+  async editUsuarioGet(req, res, next) {
     try {
-      const usuario = await prisma.usuarioComum.findUnique({
-        where: { id: req.params.id }
-      });
+      const { id } = req.params;
+      const usuario = await prisma.usuarioComum.findUnique({ where: { id } });
+
       if (!usuario) {
-        return res.status(404).render('form-servico-erro', { mensagemErro: 'Usuário não encontrado.' });
+        return res
+          .status(404)
+          .render('form-servico-erro', { mensagemErro: 'Usuário não encontrado.' });
       }
+
       return res.render('usuariocomum/edit-usuario', { usuario });
     } catch (err) {
       console.error('[usuario.editUsuarioGet]', err);
@@ -62,11 +69,14 @@ module.exports = {
     }
   },
 
-  editUsuarioPost: async (req, res) => {
+  /* ------------------------- FORM EDITAR (POST) ------------------------- */
+  async editUsuarioPost(req, res) {
     try {
+      const { id } = req.params;
+
       const {
         nome,
-        emailCadastro,
+        emailCadastro, // se o seu form usa "email", troque para: const emailCadastro = req.body.email
         senha,
         cep,
         endereco,
@@ -75,31 +85,34 @@ module.exports = {
         bairro,
         numero,
         cpf,
-        celular
-      } = req.body;
+        celular,
+      } = req.body || {};
 
-      const cepInt = Number.isNaN(parseInt(cep, 10)) ? null : parseInt(cep, 10);
+      // CEP pode vir com máscara; pega só dígitos e tenta converter
+      const cepDigits = String(cep || '').replace(/\D/g, '');
+      const cepInt = cepDigits.length ? Number(cepDigits) : null;
 
       const data = {
-        nome,
-        email: emailCadastro,
-        cep: cepInt,
-        endereco,
-        cidade,
-        estado,
-        bairro,
-        numero,
-        cpf,
-        celular
+        ...(nome !== undefined ? { nome: String(nome) } : {}),
+        ...(emailCadastro !== undefined ? { email: String(emailCadastro) } : {}),
+        ...(cep !== undefined ? { cep: Number.isFinite(cepInt) ? cepInt : null } : {}),
+        ...(endereco !== undefined ? { endereco: String(endereco) } : {}),
+        ...(cidade !== undefined ? { cidade: String(cidade) } : {}),
+        ...(estado !== undefined ? { estado: String(estado) } : {}),
+        ...(bairro !== undefined ? { bairro: String(bairro) } : {}),
+        ...(numero !== undefined ? { numero: String(numero) } : {}),
+        ...(cpf !== undefined ? { cpf: String(cpf) } : {}),
+        ...(celular !== undefined ? { celular: String(celular) } : {}),
       };
 
-      if (senha && senha.trim()) {
-        data.senha = bcrypt.hashSync(senha, 4);
+      // Senha é opcional; atualiza somente se vier preenchida
+      if (senha && String(senha).trim()) {
+        data.senha = await bcrypt.hash(String(senha), 10);
       }
 
       await prisma.usuarioComum.update({
-        where: { id: req.params.id },
-        data
+        where: { id },
+        data,
       });
 
       return res.redirect('/admin');
@@ -109,5 +122,5 @@ module.exports = {
         .status(500)
         .render('form-servico-erro', { mensagemErro: 'Erro ao atualizar usuário.' });
     }
-  }
+  },
 };

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/app/login/actions.ts (ou onde você faz o fetch de login)
 export async function login(email: string, password: string) {
   const r = await fetch("/api/site/auth/login", {

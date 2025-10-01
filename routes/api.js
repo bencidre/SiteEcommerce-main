@@ -76,6 +76,25 @@ function isValidCPF(cpfRaw) {
   return true;
 }
 
+/* -------- ADMIN GUARD -------- */
+function isAdminFromSession(req) {
+  const raw =
+    req.session?.siteUser ||
+    req.session?.usuarioLogado ||
+    req.session?.usuario ||
+    req.user;
+  const role = (raw?.role || raw?.superusuario || '').toString().toLowerCase();
+  const email = (raw?.email || '').toString().toLowerCase();
+  const envAdmin = (process.env.ADMIN_EMAIL || '').toLowerCase();
+  return role === 'admin' || (envAdmin && email && email === envAdmin);
+}
+function adminRequiredAuth(req, res, next) {
+  if (!isAdminFromSession(req)) {
+    return res.status(403).json({ error: 'Acesso restrito ao administrador' });
+  }
+  next();
+}
+
 /* ------------------------------------- CSRF -------------------------------------- */
 router.get('/auth/csrf', (req, res) => {
   const token = crypto.randomBytes(16).toString('hex');
@@ -894,6 +913,112 @@ router.post('/site/orders/:id/rebuy', siteRequiredAuth, async (req, res) => {
   } catch (e) {
     console.error('POST /api/site/orders/:id/rebuy ->', e);
     res.status(500).json({ error: 'Falha ao preparar recompra' });
+  }
+});
+
+/* =========================
+ * ADMIN: Pedidos de clientes
+ * ========================= */
+
+// GET /api/admin/orders
+router.get('/admin/orders', adminRequiredAuth, async (req, res) => {
+  try {
+    // caminho normalizado (Pedido/PedidoItem)
+    try {
+      const pedidos = await prisma.pedido.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: {
+          usuario: { select: { id: true, email: true, nome: true } },
+          itens: true,
+        },
+        take: 200,
+      });
+      const orders = pedidos.map((p) => ({
+        id: p.id,
+        numero: p.numero || String(p.id),
+        status: p.status || null,
+        total: p.total ?? p.itens.reduce((acc, it) => acc + (it.valor_unit * it.quantidade), 0),
+        createdAt: p.createdAt,
+        usuario: p.usuario ? { id: p.usuario.id, email: p.usuario.email, nome: p.usuario.nome } : null,
+      }));
+      return res.json({ orders });
+    } catch {}
+
+    // fallback (Carrinho agrupado por numero_pedido)
+    const rows = await prisma.carrinho.findMany({
+      orderBy: [{ createdAt: 'desc' }],
+      take: 1000,
+    });
+
+    const usersById = new Map();
+    try {
+      const ids = Array.from(new Set(rows.map(r => r.id_usuario).filter(Boolean)));
+      if (ids.length) {
+        const users = await prisma.usuarioComum.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, email: true, nome: true },
+        });
+        for (const u of users) usersById.set(u.id, u);
+      }
+    } catch {}
+
+    const groups = new Map();
+    for (const r of rows) {
+      const num = r.numero_pedido || 'S/N';
+      if (!groups.has(num)) groups.set(num, []);
+      groups.get(num).push(r);
+    }
+
+    const orders = Array.from(groups.entries()).map(([numero, items]) => {
+      const createdAt = items[0]?.createdAt || new Date();
+      const status = items[0]?.status || null;
+      const total = items.reduce((acc, it) => acc + (parseInt(it.total || '0', 10) || 0), 0);
+      const uid = items[0]?.id_usuario || null;
+      const u = uid ? usersById.get(uid) : null;
+      return {
+        id: numero,
+        numero,
+        status,
+        total,
+        createdAt,
+        usuario: u ? { id: u.id, email: u.email, nome: u.nome } : null,
+      };
+    });
+
+    res.json({ orders });
+  } catch (e) {
+    console.error('GET /api/admin/orders ->', e);
+    res.status(500).json({ error: 'Falha ao buscar pedidos' });
+  }
+});
+
+// PATCH /api/admin/orders/:id/dispatch  body: { dispatched: boolean }
+router.patch('/admin/orders/:id/dispatch', adminRequiredAuth, async (req, res) => {
+  const id = req.params.id;
+  const dispatched = !!req.body?.dispatched;
+  try {
+    // normalizado
+    try {
+      const pid = parseInt(id, 10);
+      if (Number.isFinite(pid)) {
+        const p = await prisma.pedido.update({
+          where: { id: pid },
+          data: { status: dispatched ? 'despachado' : null },
+          select: { id: true, status: true },
+        });
+        return res.json({ ok: true, order: { id: p.id, status: p.status || null } });
+      }
+    } catch {}
+
+    // fallback (Carrinho por numero_pedido): atualiza status das linhas
+    await prisma.carrinho.updateMany({
+      where: { numero_pedido: id },
+      data: { status: dispatched ? 'despachado' : null },
+    });
+    return res.json({ ok: true, order: { id, status: dispatched ? 'despachado' : null } });
+  } catch (e) {
+    console.error('PATCH /api/admin/orders/:id/dispatch ->', e);
+    res.status(500).json({ error: 'Falha ao atualizar status' });
   }
 });
 

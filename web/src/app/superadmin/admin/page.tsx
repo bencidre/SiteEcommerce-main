@@ -1,4 +1,3 @@
-// src/app/superadmin/admin/page.tsx
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -88,7 +87,7 @@ export default function AdminHome() {
           </form>
         </div>
 
-        {/* Consultar produto — tudo com a MESMA altura */}
+        {/* Consultar produto — mesma altura */}
         <div className="rounded-2xl border bg-white p-5 shadow-sm grid grid-rows-[auto_1fr_auto] gap-3 min-h-[200px]">
           <div>
             <h2 className="text-lg font-medium">Consultar produto</h2>
@@ -97,7 +96,6 @@ export default function AdminHome() {
             </p>
           </div>
           <div />{/* spacer */}
-          {/* items-stretch garante que input e botões estiquem à MESMA altura */}
           <form onSubmit={goConsult} className="flex items-stretch gap-2">
             <input
               type="text"
@@ -119,6 +117,25 @@ export default function AdminHome() {
               Abrir lista
             </button>
           </form>
+        </div>
+
+        {/* NOVO: Pedidos dos clientes */}
+        <div className="rounded-2xl border bg-white p-5 shadow-sm grid grid-rows-[auto_1fr_auto] gap-3 min-h-[200px] sm:col-span-2 lg:col-span-1">
+          <div>
+            <h2 className="text-lg font-medium">Pedidos dos clientes</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Acompanhe pedidos e marque como <em>despachado</em>.
+            </p>
+          </div>
+          <div />{/* spacer */}
+          <div className="flex">
+            <button
+              onClick={() => router.push("/superadmin/admin/pedidos")}
+              className={btnPrimary}
+            >
+              Abrir pedidos
+            </button>
+          </div>
         </div>
       </section>
 
